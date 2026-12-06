@@ -190,6 +190,16 @@ const graphics = {
   shape,
   pattern,
   inkColor: () => colors.indexOf(state.ink),
+  spriteViewport: (x, y, w, h, ignoresOffset) => {
+    state.x = Math.floor(x + (ignoresOffset ? 0 : state.x));
+    state.y = Math.floor(y + (ignoresOffset ? 0 : state.y));
+    const [cx, cy, cw, ch] = state.clip ?? [0, 0, state.target.width, state.target.height];
+    const left = Math.max(0, cx, state.x), top = Math.max(0, cy, state.y);
+    const right = Math.min(state.target.width, cx + cw, state.x + w);
+    const bottom = Math.min(state.target.height, cy + ch, state.y + h);
+    state.clip = [left, top, right - left, bottom - top];
+    return right > left && bottom > top;
+  },
   hasFont: (n) => fonts.has(n),
   fontHeight: (n) => fonts.get(n)?.h || 16,
   text: (f, t, x, y, draw) =>
@@ -251,8 +261,13 @@ const graphics = {
   hasImage: (id) => images.has(id),
   width: (id) => images.get(id).width,
   height: (id) => images.get(id).height,
-  drawImage: (id, x, y) =>
-    paint((c) => c.drawImage(images.get(id), Math.floor(x), Math.floor(y))),
+  drawImage: (id, x, y, flip) => paint((c) => {
+    const image = images.get(id);
+    const flipX = flip & 1, flipY = flip & 2;
+    c.translate(Math.floor(x) + (flipX ? image.width : 0), Math.floor(y) + (flipY ? image.height : 0));
+    if (flip) c.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+    c.drawImage(image, 0, 0);
+  }),
   sample: (id, x, y) => {
     let img = images.get(id);
     if (!img.getContext) {

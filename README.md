@@ -68,16 +68,33 @@ Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`
 
 - Game update loop, button and crank input, delayed callbacks, and game menus.
 - Basic drawing, clipping, patterns, offscreen images, individual PNG image-table frames, and bitmap font atlases.
+- Image and custom-drawn sprites, center anchors, z-order, update callbacks, and background drawing callbacks. Webdate redraws the sprite scene each frame.
+- Rectangular sprite hitboxes, collision groups and masks, and per-sprite collision responses. `checkCollisions` and `moveWithCollisions` check the path to the destination and support slide, bounce, freeze, and overlap.
+- CoreLibs object declarations with `class(...).extends(...)`, superclass initialization, and `:isa()`, including sprite subclasses.
 - Basic synth sounds, note entry, and JSON-compatible datastore tables.
 
 ### Not yet supported
 
 - Compiled `.pdx` bundles, native C extensions, and Pulp projects.
-- Sprite and collision systems, general CoreLibs class support, and arbitrary SDK libraries.
+- Tilemaps, sprite scaling and rotation, line queries, dirty-rectangle optimizations, and arbitrary SDK libraries. Collision results expose point and rectangle fields as Lua tables with numeric coordinates.
 - Audio sample playback and motion input. The accelerometer always returns a stationary reading.
 
 System fonts fall back to a browser font. Canvas rasterization, audio envelopes, and keyboard layout can differ from hardware. Unsupported SDK calls surface as Lua errors in the player.
 
-Use `player/sdk.lua` for Lua-side SDK behavior, `player/graphics.js` for Canvas rendering, and `player/player.js` for the update loop, input, sound, storage, and browser UI.
+To try sprite collisions in a browser, export Panic’s `SpriteCollisionMasks` example directly from an installed Playdate SDK. Its moving sprites bounce off walls and use collision groups to decide which other sprites they can hit.
+
+```powershell
+deno run -A export.mjs "$env:PLAYDATE_SDK_PATH/Examples/SpriteCollisionMasks/Source" "target/sprite-masks.html"
+```
+
+Use `player/sdk.lua` for Lua-side SDK behavior, `player/sprites.lua` for sprites and collisions, `player/graphics.js` for Canvas rendering, and `player/player.js` for the update loop, input, sound, storage, and browser UI.
+
+## Run the sprite tests
+
+```powershell
+deno run -A tests/check-sprites.mjs
+```
+
+The runner exports the [sprite fixture](tests/sprites/main.lua) as both bytecode and source, runs its collision assertions in headless Chrome, and checks canvas pixels for draw order and background rendering. Set `CHROME_BIN` if Chrome is installed in a custom location. With `PLAYDATE_SDK_PATH` set, the runner also exports the SDK’s unmodified `SpriteCollisionMasks` example and checks that it animates.
 
 The bundled runtime is [Wasmoon 1.16.0](https://github.com/ceifa/wasmoon) with its MIT license in `player/vendor/LICENSE`. Its WebAssembly module includes [Lua](https://www.lua.org/license.html). Webdate is distributed under the [MIT license](LICENSE).

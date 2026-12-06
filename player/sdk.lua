@@ -1,5 +1,5 @@
 local loaded={}
-local core={object=true,graphics=true,timer=true,keyboard=true}
+local core={object=true,graphics=true,timer=true,keyboard=true,sprites=true}
 function import(path)
     path=path:gsub("%.lua$","")
     if loaded[path] then return end
@@ -59,7 +59,8 @@ g.drawText=function(s,x,y) return current:drawText(s,x,y) end
 g.getTextSize=function(s) return current:getTextWidth(s),current:getHeight() end
 local Image={}
 Image.__index=Image
-function Image:draw(x,y) canvas.drawImage(self.id,x,y) end
+g.kImageUnflipped,g.kImageFlippedX,g.kImageFlippedY,g.kImageFlippedXY=0,1,2,3
+function Image:draw(x,y,flip) canvas.drawImage(self.id,x,y,flip or 0) end
 function Image:sample(x,y) return canvas.sample(self.id,x,y) end
 function Image:getSize() return canvas.width(self.id),canvas.height(self.id) end
 function Image:__gc() if type(self.id)=="number" then canvas.free(self.id) end end
@@ -101,10 +102,20 @@ local noop=function() end
 pd.startAccelerometer=noop;pd.stopAccelerometer=noop;pd.readAccelerometer=function() return 0,0,1 end
 pd.datastore={read=web.read,write=web.write}
 local timers={}
-pd.timer={performAfterDelay=function(ms,fn,...)
-    table.insert(timers,{at=web.now()+ms,fn=fn,args={...}})
-end,updateTimers=function()
-    for i=#timers,1,-1 do if timers[i].at<=web.now() then local t=table.remove(timers,i);t.fn(table.unpack(t.args)) end end
+local function delay(ms,fn,...)
+    local timer={at=web.now()+ms,fn=fn,args=table.pack(...)}
+    function timer:remove() self.cancelled=true end
+    table.insert(timers,timer)
+    return timer
+end
+pd.timer={new=delay,performAfterDelay=delay,updateTimers=function()
+    for i=#timers,1,-1 do
+        local t=timers[i]
+        if t.cancelled or t.at<=web.now() then
+            table.remove(timers,i)
+            if not t.cancelled then t.fn(table.unpack(t.args,1,t.args.n)) end
+        end
+    end
 end}
 local menu={}
 function menu:addOptionsMenuItem(label,options,value,fn)
@@ -154,5 +165,6 @@ function runFrame(h,p,r,c,d)
     if d~=0 and pd.cranked then pd.cranked(d,d) end
     pd.update()
 end
+installSprites(g)
 import("main")
 assert(type(pd.update)=="function","Game must define playdate.update")

@@ -94,7 +94,7 @@ if (!values.source) {
 }
 const parts = {
   GAME: JSON.stringify(game).replaceAll("<", "\\u003c"),
-  LUA: JSON.stringify(await template("sdk.lua")).replaceAll("<", "\\u003c"),
+  LUA: JSON.stringify((await template("sprites.lua")) + "\n" + (await template("sdk.lua"))).replaceAll("<", "\\u003c"),
   WASM: wasm.toString("base64"),
   ENGINE: await template("vendor/index.cjs"),
   GRAPHICS: await template("graphics.js"),
