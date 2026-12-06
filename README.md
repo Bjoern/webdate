@@ -45,7 +45,18 @@ Click inside the embed to give it keyboard focus. Sound starts after the first i
 
 ## Compatibility
 
-This is a source-level runtime for Lua SDK projects. Compiled PDX bundles, native C extensions, and Pulp projects need a different build path. Wasmoon executes standard Lua 5.4, including `<const>`. Playdate-only syntax extensions may require small source edits.
+A Playdate Lua project can use the same source folder for two builds:
+
+| Where you want to play | What to build |
+| --- | --- |
+| Playdate console or Panic’s Playdate Simulator | Use the Playdate SDK compiler (`pdc`) to build a `.pdx` bundle. [Playdate SDK guide](https://sdk.play.date/3.1.1/) |
+| Web browser, including an itch.io embed | Run Webdate on the folder containing `main.lua`. It packages the game, its assets, and a browser player as HTML or an itch.io ZIP. |
+
+The browser needs its own build because it needs a Lua runtime and an implementation of the Playdate API. Your game still calls the same functions. For example, `playdate.graphics.drawLine(...)` draws on the console through the Playdate SDK. In the browser, Webdate handles that call by drawing on an HTML canvas.
+
+By default, the web build includes readable Lua scripts that the bundled runtime compiles when it loads them. With `--bytecode`, Webdate compiles those same scripts during export and bundles stripped bytecode. Both options use the same browser player and support the same SDK calls.
+
+Webdate requires Lua source as input. Compiled `.pdx` bundles, native C extensions, and Pulp projects are unsupported. The browser runtime uses standard Lua 5.4, including `<const>`. Games that use Playdate-specific syntax or unsupported SDK calls may need source changes.
 
 The supported SDK features include the update loop, input, crank, basic drawing, clipping, patterns, offscreen images, individual PNG image-table frames, bitmap font atlases, basic synth sounds, delayed callbacks, game menus, note entry, and JSON-compatible datastore tables. Fonts fall back to a browser font where game code requests a system font. Canvas rasterization, audio envelopes, and keyboard layout differ from hardware. The accelerometer returns a stationary reading. Sprite and collision systems, general CoreLibs class support, sample playback, and arbitrary SDK libraries are outside the current implementation. Unsupported calls surface as Lua errors in the player.
 
