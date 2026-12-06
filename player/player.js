@@ -411,10 +411,18 @@ const web = {
 };
 try {
   await loadGraphics();
-  const lua = await new wasmoon.LuaFactory(wasmURL).createEngine({
+  const factory = new wasmoon.LuaFactory(wasmURL);
+  if (game.bytecode) {
+    for (const [name, encoded] of Object.entries(game.scripts)) {
+      const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+      await factory.mountFile("/scripts/" + name + ".luac", bytes);
+    }
+  }
+  const lua = await factory.createEngine({
     enableProxy: false,
   });
   lua.global.set("web", web);
+  lua.global.set("compiledScripts", !!game.bytecode);
   lua.global.set("canvas", graphics);
   lua.global.set("metadata", game.metadata);
   await lua.doString(bootstrap.trimStart());

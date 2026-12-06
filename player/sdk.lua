@@ -4,6 +4,11 @@ function import(path)
     path=path:gsub("%.lua$","")
     if loaded[path] then return end
     if core[path:match("^CoreLibs/(.+)$")] then return end
+    if compiledScripts then
+        local chunk=assert(loadfile("/scripts/"..path..".luac","b"))
+        loaded[path]=true
+        return chunk()
+    end
     local source=web.source(path)
     assert(source,"Unsupported or missing import: "..path)
     loaded[path]=true

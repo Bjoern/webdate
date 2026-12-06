@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -7,12 +8,12 @@ import { parseArgs } from "node:util";
 const { positionals, values } = parseArgs({
   args: argv.slice(2),
   allowPositionals: true,
-  options: { scale: { type: "string", default: "1" } },
+  options: { scale: { type: "string", default: "1" }, bytecode: { type: "boolean" } },
 });
 const [input, output] = positionals;
 const format = extname(output ?? "").toLowerCase();
 if (positionals.length !== 2 || ![".html", ".zip"].includes(format)) {
-  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto]');
+  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--bytecode]');
 }
 if (!["1", "2", "3", "auto"].includes(values.scale)) {
   throw Error("--scale must be 1, 2, 3, or auto.");
@@ -57,11 +58,34 @@ if (!Object.hasOwn(game.scripts, "main")) {
 const wasm = await readFile(
   new URL("player/vendor/glue.wasm", import.meta.url),
 );
+if (values.bytecode) {
+  const { default: wasmoon } = await import("./player/vendor/index.cjs");
+  const factory = new wasmoon.LuaFactory(new URL("player/vendor/glue.wasm", import.meta.url).href);
+  const lua = await factory.createEngine();
+  try {
+    const compile = lua.doStringSync(`
+      return function(source, name)
+        local chunk = assert(load(source, name, "t"))
+        local file = assert(io.open("/compiled", "wb"))
+        assert(file:write(string.dump(chunk, true)))
+        assert(file:close())
+      end
+    `);
+    const { module } = await factory.getLuaModule();
+    for (const [name, source] of Object.entries(game.scripts)) {
+      compile(source.replace(/^\uFEFF/, ""), "@" + name + ".lua");
+      game.scripts[name] = Buffer.from(module.FS.readFile("/compiled")).toString("base64");
+    }
+    game.bytecode = true;
+  } finally {
+    lua.global.close();
+  }
+}
 const parts = {
   GAME: JSON.stringify(game).replaceAll("<", "\\u003c"),
   LUA: JSON.stringify(await template("sdk.lua")).replaceAll("<", "\\u003c"),
   WASM: wasm.toString("base64"),
-  ENGINE: await template("vendor/index.js"),
+  ENGINE: await template("vendor/index.cjs"),
   GRAPHICS: await template("graphics.js"),
   PLAYER: await template("player.js"),
   LICENSE: await template("vendor/LICENSE"),

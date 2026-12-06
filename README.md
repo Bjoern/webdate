@@ -10,14 +10,16 @@ Install Deno 2 and open a terminal in this repository. Pass the game source fold
 deno run -A export.mjs "../My Game/Source" "target/my-game.html"
 ```
 
-Open the resulting HTML file to play. Re-run the command after changing the game. The export contains readable Lua and the source folder's PNGs and fonts. To publish a limited demo, export from a source folder containing the demo content you want visitors to have.
+Open the resulting HTML file to play. Re-run the command after changing the game. By default the export includes readable Lua, which is useful for debugging.
+
+Add `--bytecode` to an HTML or ZIP build to compile every game script with the bundled Lua runtime. This omits the original script text, comments, and debug information. Runtime errors have less detail, and players can still inspect the bytecode, string constants, images, and fonts. For a limited demo, export from a folder containing only the demo content.
 
 ## Put it on itch.io
 
 Export directly to a ZIP and choose its starting display size with `--scale`:
 
 ```powershell
-deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 2
+deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 2 --bytecode
 ```
 
 Choose `1` (default), `2`, `3`, or `auto` for the largest whole multiple that fits. The same option works for HTML output. A player's saved menu preference takes priority over the export default. ZIP creation uses the built-in Windows `tar.exe` or the `zip` command on macOS and Linux.
