@@ -4,10 +4,10 @@ Run a Playdate Lua game in a browser and upload it to itch.io. The exporter bund
 
 ## Export a game
 
-Install Deno 2 and open a terminal in this repository. Pass the game source folder containing `main.lua` as the first argument and the output filename as the second. Include `pdxinfo` to supply the game title and bundle ID.
+Install Deno 2 and open a terminal in this repository. Pass the game source folder containing `main.lua` as the first argument and the output filename as the second. Create the local build directory once with `mkdir target`. Git ignores everything inside it. Include `pdxinfo` to supply the game title and bundle ID.
 
 ```powershell
-deno run -A export.mjs "../My Game/Source" "my-game.html"
+deno run -A export.mjs "../My Game/Source" "target/my-game.html"
 ```
 
 Open the resulting HTML file to play. Re-run the command after changing the game. The export contains readable Lua and the source folder's PNGs and fonts. To publish a limited demo, export from a source folder containing the demo content you want visitors to have.
@@ -17,7 +17,7 @@ Open the resulting HTML file to play. Re-run the command after changing the game
 Export directly to a ZIP and choose its starting display size with `--scale`:
 
 ```powershell
-deno run -A export.mjs "../My Game/Source" "my-game.zip" --scale 2
+deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 2
 ```
 
 Choose `1` (default), `2`, `3`, or `auto` for the largest whole multiple that fits. The same option works for HTML output. A player's saved menu preference takes priority over the export default. ZIP creation uses the built-in Windows `tar.exe` or the `zip` command on macOS and Linux.
