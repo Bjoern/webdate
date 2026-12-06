@@ -23,7 +23,8 @@ function fitScreen() {
   const ratio = window.devicePixelRatio || 1;
   // Fractional CSS widths can land just below a whole device pixel in Firefox.
   const availablePixels = Math.round(available * ratio);
-  const multiple = Math.floor(availablePixels / screen.width);
+  const requested = scaleControl.value === "auto" ? Infinity : Number(scaleControl.value);
+  const multiple = Math.min(requested, Math.floor(availablePixels / screen.width));
   screen.style.width = (multiple ? multiple * screen.width / ratio : available) + "px";
 }
 new ResizeObserver(fitScreen).observe(screenArea);
@@ -89,6 +90,14 @@ const keys = {
   KeyZ: 32,
 };
 const active = new Map();
+const buttons = [...document.querySelectorAll("[data-key]")];
+function showControls() {
+  const codes = new Set(active.values());
+  for (const button of buttons) {
+    const code = button.dataset.key;
+    button.classList.toggle("held", keys[code] ? Boolean(held & keys[code]) : codes.has(code));
+  }
+}
 const bindingHints = new Map(
   [...document.querySelectorAll("[data-binding]")].map(
     (el) => [el.dataset.binding, el],
@@ -120,12 +129,15 @@ navigator.keyboard?.addEventListener?.("layoutchange", refreshKeyLabels);
 window.addEventListener("focus", refreshKeyLabels);
 function input(source, code, down) {
   const before = held;
+  if (down && active.get(source) === code) return;
+  if (!down && !active.has(source)) return;
   if (down) active.set(source, code);
   else active.delete(source);
   held = 0;
-  for (const key of active.values()) held |= keys[key] || 0;
+  for (const key of active.values()) held |= typeof key === "number" ? key : keys[key] || 0;
   pressed |= held & ~before;
   released |= before & ~held;
+  showControls();
 }
 function reset() {
   active.clear();
@@ -133,6 +145,7 @@ function reset() {
   held = 0;
   pressed = 0;
   delta = 0;
+  showControls();
 }
 function rotate(d) {
   angle = (angle + d % 360 + 360) % 360;
@@ -170,16 +183,31 @@ keyboard.onclose = () => {
   editCallback = null;
   screen.focus();
 };
-for (const el of document.querySelectorAll("[data-key]")) {
+const pad = $(".dpad");
+function steer(e) {
+  const rect = pad.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width - .5;
+  const y = (e.clientY - rect.top) / rect.height - .5;
+  const horizontal = x < -1/6 ? keys.ArrowLeft : x > 1/6 ? keys.ArrowRight : 0;
+  const vertical = y < -1/6 ? keys.ArrowUp : y > 1/6 ? keys.ArrowDown : 0;
+  input(e.pointerId, horizontal | vertical, true);
+}
+for (const el of [pad, ...buttons.filter(button => !pad.contains(button))]) {
   el.onpointerdown = (e) => {
+    if (paused() || e.button !== 0) return;
     e.preventDefault();
     unlock();
-    screen.focus();
+    screen.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);
-    input(e.pointerId, el.dataset.key, true);
+    if (el === pad) steer(e);
+    else input(e.pointerId, el.dataset.key, true);
   };
-  el.onlostpointercapture = (e) => input(e.pointerId, el.dataset.key, false);
+  el.onpointerup = el.onpointercancel = el.onlostpointercapture =
+    (e) => input(e.pointerId, null, false);
 }
+pad.onpointermove = (e) => {
+  if (pad.hasPointerCapture(e.pointerId) && active.has(e.pointerId)) steer(e);
+};
 window.addEventListener("keydown", (e) => {
   if (paused() || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === "Escape") {

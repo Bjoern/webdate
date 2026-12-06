@@ -12,12 +12,16 @@ const { positionals, values } = parseArgs({
     scale: { type: "string", default: "1" },
     "touch-scale": { type: "string" },
     bytecode: { type: "boolean" },
+    source: { type: "boolean" },
   },
 });
 const [input, output] = positionals;
 const format = extname(output ?? "").toLowerCase();
 if (positionals.length !== 2 || ![".html", ".zip"].includes(format)) {
-  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--touch-scale 1|2|3|auto] [--bytecode]');
+  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--touch-scale 1|2|3|auto] [--source | --bytecode]');
+}
+if (values.source && values.bytecode) {
+  throw Error("Choose either --source or --bytecode.");
 }
 for (const option of ["scale", "touch-scale"]) {
   if (values[option] !== undefined && !["1", "2", "3", "auto"].includes(values[option])) {
@@ -65,7 +69,7 @@ if (!Object.hasOwn(game.scripts, "main")) {
 const wasm = await readFile(
   new URL("player/vendor/glue.wasm", import.meta.url),
 );
-if (values.bytecode) {
+if (!values.source) {
   const { default: wasmoon } = await import("./player/vendor/index.cjs");
   const factory = new wasmoon.LuaFactory(new URL("player/vendor/glue.wasm", import.meta.url).href);
   const lua = await factory.createEngine();

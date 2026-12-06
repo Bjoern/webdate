@@ -28,11 +28,19 @@ g.drawPixel=function(x,y) g.fillRect(x,y,1,1) end
 g.setPattern=canvas.pattern
 local bayer={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5}
 function g.setDitherPattern(alpha)
+    local ink=canvas.inkColor()
     local rows={}
     for y=0,7 do
         local row=0
-        for x=0,7 do if bayer[(y%4)*4+x%4+1]>=alpha*16 then row=row|(128>>x) end end
-        rows[y+1]=row
+        for x=0,7 do
+            local below=bayer[(y%4)*4+x%4+1]<alpha*16
+            -- A solid black pen uses alpha as coverage. White and a previously
+            -- selected pattern use the complementary Bayer cells.
+            if below==(ink==g.kColorBlack) then row=row|(128>>x) end
+        end
+        -- The Bayer bits select ink coverage; gaps preserve the underlying image.
+        rows[y+1]=ink==g.kColorWhite and 255 or 0
+        rows[y+9]=row
     end
     canvas.pattern(rows)
 end

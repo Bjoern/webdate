@@ -189,6 +189,7 @@ const colors = ["black", "white", "transparent"];
 const graphics = {
   shape,
   pattern,
+  inkColor: () => colors.indexOf(state.ink),
   hasFont: (n) => fonts.has(n),
   fontHeight: (n) => fonts.get(n)?.h || 16,
   text: (f, t, x, y, draw) =>

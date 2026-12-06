@@ -1,6 +1,6 @@
 # Webdate
 
-Run a Playdate Lua game in a browser and upload it to itch.io. The exporter bundles your Lua source, PNG images, bitmap fonts, a Lua 5.4 WebAssembly runtime, and a browser implementation of the supported SDK calls into one HTML file. The file opens directly in Chrome and works offline.
+Run a Playdate Lua game in a browser and upload it to itch.io. The exporter bundles your game scripts, PNG images, bitmap fonts, a Lua 5.4 WebAssembly runtime, and a browser implementation of the supported SDK calls into one HTML file. The file opens directly in Chrome and works offline.
 
 ## Export a game
 
@@ -10,16 +10,20 @@ Install Deno 2 and open a terminal in this repository. Pass the game source fold
 deno run -A export.mjs "../My Game/Source" "target/my-game.html"
 ```
 
-Open the resulting HTML file to play. Re-run the command after changing the game. By default the export includes readable Lua, which is useful for debugging.
+Open the resulting HTML file to play. Re-run the command after changing the game. By default, Webdate compiles every game script to stripped Lua bytecode for both HTML and ZIP exports. Existing commands that specify `--bytecode` still work. Players can inspect the bytecode, string constants, images, and fonts. For a limited demo, export from a folder containing only the demo content.
 
-Add `--bytecode` to an HTML or ZIP build to compile every game script with the bundled Lua runtime. This omits the original script text, comments, and debug information. Runtime errors have less detail, and players can still inspect the bytecode, string constants, images, and fonts. For a limited demo, export from a folder containing only the demo content.
+Add `--source` to include readable Lua and comments, for example when publishing the source or debugging with line numbers.
+
+```powershell
+deno run -A export.mjs "../My Game/Source" "target/my-game.html" --source
+```
 
 ## Put it on itch.io
 
 Export directly to a ZIP and choose its starting display size with `--scale`:
 
 ```powershell
-deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 1 --touch-scale 2 --bytecode
+deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 1 --touch-scale 2
 ```
 
 Choose `1` (default), `2`, `3`, or `auto` for the largest whole multiple that fits. The optional `--touch-scale` sets a separate starting size for devices whose primary input is coarse and cannot hover, such as most phones and tablets. The example starts at 1× on a desktop with a mouse and 2× on a phone. Both options also work for HTML output. A player's saved menu preference takes priority. ZIP creation uses the built-in Windows `tar.exe` or the `zip` command on macOS and Linux.
@@ -36,6 +40,8 @@ After testing the game on a phone, enable **Mobile friendly** under **Embed opti
 | A / B | Press the letters A / B, or use Z / X on QWERTY (Y / X on German QWERTZ). |
 | Crank | Hold Q / E or the curved-arrow buttons, or scroll over the screen |
 | System menu | Escape or Menu |
+
+On a phone, slide one thumb around the D-pad to steer. Corners give diagonal movement and the center is neutral. Use the other thumb for A and B. Turn the phone sideways to put the controls on either side of the screen.
 
 The footer shows the alternate button keys and crank keys for the active layout when the browser provides a keyboard layout map. Otherwise, labels update as you press the keys. On standard French AZERTY, W / X are the alternate buttons and Q / E turn the crank.
 
@@ -55,8 +61,6 @@ A Playdate Lua project can use the same source folder for two builds:
 | Web browser, including an itch.io embed | Run Webdate on the folder containing `main.lua`. It packages the game, its assets, and a browser player as HTML or an itch.io ZIP. |
 
 The browser needs its own build because it needs a Lua runtime and an implementation of the Playdate API. Your game still calls the same functions. For example, `playdate.graphics.drawLine(...)` draws on the console through the Playdate SDK. In the browser, Webdate handles that call by drawing on an HTML canvas.
-
-By default, the web build includes readable Lua scripts that the bundled runtime compiles when it loads them. With `--bytecode`, Webdate compiles those same scripts during export and bundles stripped bytecode. Both options use the same browser player and support the same SDK calls.
 
 Webdate requires Lua source as input. Compiled `.pdx` bundles, native C extensions, and Pulp projects are unsupported. The browser runtime uses standard Lua 5.4, including `<const>`. Games that use Playdate-specific syntax or unsupported SDK calls may need source changes.
 
