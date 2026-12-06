@@ -1,0 +1,145 @@
+local loaded={}
+local core={object=true,graphics=true,timer=true,keyboard=true}
+function import(path)
+    path=path:gsub("%.lua$","")
+    if loaded[path] then return end
+    if core[path:match("^CoreLibs/(.+)$")] then return end
+    local source=web.source(path)
+    assert(source,"Unsupported or missing import: "..path)
+    loaded[path]=true
+    return assert(load(source,"@"..path..".lua","t"))()
+end
+local pd={metadata=metadata}
+playdate=pd
+local g={kColorBlack=0,kColorWhite=1,kColorClear=2,kDrawModeCopy=0,kDrawModeFillWhite=1,kLineCapStyleRound="round",kLineCapStyleButt="butt"}
+pd.graphics=g
+for _,k in ipairs({"clear","clearClipRect","setClipRect","setColor","setLineWidth","setLineCapStyle","setDrawOffset","setImageDrawMode"}) do g[k]=canvas[k] end
+for name,kind in pairs({Rect="rect",RoundRect="round",CircleAtPoint="circle",EllipseInRect="ellipse",Polygon="polygon",Triangle="polygon"}) do
+    g["draw"..name]=function(...) canvas.shape("stroke",kind,...) end
+    g["fill"..name]=function(...) canvas.shape("fill",kind,...) end
+end
+g.drawLine=function(...) canvas.shape("stroke","line",...) end
+g.drawPixel=function(x,y) g.fillRect(x,y,1,1) end
+g.setPattern=canvas.pattern
+local bayer={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5}
+function g.setDitherPattern(alpha)
+    local rows={}
+    for y=0,7 do
+        local row=0
+        for x=0,7 do if bayer[(y%4)*4+x%4+1]>=alpha*16 then row=row|(128>>x) end end
+        rows[y+1]=row
+    end
+    canvas.pattern(rows)
+end
+local Font={}
+Font.__index=Font
+function Font:getHeight() return canvas.fontHeight(self.name) end
+function Font:getTextWidth(s) return canvas.text(self.name,s,0,0,false) end
+function Font:drawText(s,x,y) return canvas.text(self.name,s,x,y,true) end
+local function font(name) return setmetatable({name=name},Font) end
+local current=font("system")
+g.getSystemFont=function(variant) return font(variant or "system") end
+g.getFont=function() return current end
+g.setFont=function(f) current=f or font("system") end
+g.font={new=function(name) if canvas.hasFont(name) then return font(name) end end,kVariantNormal="system",kVariantBold="bold",kVariantItalic="italic"}
+g.drawText=function(s,x,y) return current:drawText(s,x,y) end
+g.getTextSize=function(s) return current:getTextWidth(s),current:getHeight() end
+local Image={}
+Image.__index=Image
+function Image:draw(x,y) canvas.drawImage(self.id,x,y) end
+function Image:sample(x,y) return canvas.sample(self.id,x,y) end
+function Image:getSize() return canvas.width(self.id),canvas.height(self.id) end
+function Image:__gc() if type(self.id)=="number" then canvas.free(self.id) end end
+g.image={kDitherTypeBayer4x4=1}
+function g.image.new(w,h,color)
+    local id=w
+    if type(w)=="number" then id=canvas.make(w,h,color)
+    elseif not canvas.hasImage(id) then return nil end
+    return setmetatable({id=id},Image)
+end
+g.imagetable={new=function(path)
+    if not canvas.hasImage(path.."-table-1") then return nil end
+    local t={}
+    function t:getImage(i) return g.image.new(path.."-table-"..i) end
+    function t:drawImage(i,x,y) local img=self:getImage(i); if img then img:draw(x,y) end end
+    return t
+end}
+local fonts={}
+function g.pushContext(img) table.insert(fonts,current);canvas.push(img and img.id) end
+function g.popContext() current=assert(table.remove(fonts));canvas.pop() end
+pd.kButtonLeft,pd.kButtonRight,pd.kButtonUp,pd.kButtonDown,pd.kButtonB,pd.kButtonA=1,2,4,8,16,32
+local held,pressed,released,crank,change=0,0,0,0,0
+pd.buttonIsPressed=function(b) return held&b~=0 end
+pd.buttonJustPressed=function(b) return pressed&b~=0 end
+pd.buttonJustReleased=function(b) return released&b~=0 end
+pd.getButtonState=function() return held,pressed,released end
+pd.getCrankPosition=function() return crank end
+pd.getCrankChange=function() local d=change;change=0;return d,d end
+pd.isCrankDocked=function() return false end
+pd.getCurrentTimeMilliseconds=web.now
+local start=web.now()
+pd.getElapsedTime=function() return (web.now()-start)/1000 end
+pd.resetElapsedTime=function() start=web.now() end
+pd.getSecondsSinceEpoch=function() local t=web.epoch();return t//1000,t%1000 end
+pd.getTime=web.date
+pd.display={setRefreshRate=web.rate,getWidth=function() return 400 end,getHeight=function() return 240 end}
+pd.drawFPS=function(x,y) g.drawText(web.fps(),x,y) end
+local noop=function() end
+pd.startAccelerometer=noop;pd.stopAccelerometer=noop;pd.readAccelerometer=function() return 0,0,1 end
+pd.datastore={read=web.read,write=web.write}
+local timers={}
+pd.timer={performAfterDelay=function(ms,fn,...)
+    table.insert(timers,{at=web.now()+ms,fn=fn,args={...}})
+end,updateTimers=function()
+    for i=#timers,1,-1 do if timers[i].at<=web.now() then local t=table.remove(timers,i);t.fn(table.unpack(t.args)) end end
+end}
+local menu={}
+function menu:addOptionsMenuItem(label,options,value,fn)
+    local id=web.menu(label,options,value,fn)
+    return {setValue=function(_,v) web.menuValue(id,v) end}
+end
+function menu:addCheckmarkMenuItem(label,value,fn) return self:addOptionsMenuItem(label,nil,value,fn) end
+function menu:addMenuItem(label,fn) return self:addOptionsMenuItem(label,nil,nil,fn) end
+pd.getSystemMenu=function() return menu end
+local kb={isVisible=web.editing,left=function() return 224 end,setCapitalizationBehavior=noop}
+pd.keyboard=kb
+kb.show=function(s)
+    kb.text=s or ""
+    web.edit(kb.text,function(text,ok)
+        kb.text=text
+        if kb.textChangedCallback then kb.textChangedCallback() end
+        if kb.keyboardWillHideCallback then kb.keyboardWillHideCallback(ok) end
+        if kb.keyboardDidHideCallback then kb.keyboardDidHideCallback() end
+    end)
+end
+local snd={kWaveSine="sine",kWaveSquare="square",kWaveTriangle="triangle",kWaveSawtooth="sawtooth",kWaveNoise="noise",kFilterLowPass="lowpass",getCurrentTime=web.soundTime}
+pd.sound=snd
+local nextSynth=0
+snd.synth={new=function(wave)
+    nextSynth=nextSynth+1
+    local s={id=nextSynth,wave=wave or "square",volume=1,adsr={0,.03,.8,.05}}
+    function s:setADSR(...) self.adsr={...} end
+    function s:setVolume(v) self.volume=v end
+    function s:setFrequencyMod(env) self.env=env end
+    function s:playNote(freq,volume,length,when)
+        return web.note(self.id,self.wave,freq,(volume or 1)*self.volume,length,when,self.adsr,self.env and self.env.scale,self.env and self.env.decay,self.filter and self.filter.freq,self.filter and self.filter.resonance)
+    end
+    function s:noteOff() web.releaseNote(self.id) end
+    function s:stop() web.stopNote(self.id) end
+    return s
+end}
+snd.envelope={new=function(a,d) return {decay=d,setScale=function(self,s) self.scale=s end,trigger=noop} end}
+snd.channel={new=function() return {addEffect=function(self,f) self.filter=f end,addSource=function(self,s) s.filter=self.filter end} end}
+snd.twopolefilter={new=function() return {setFrequency=function(self,f) self.freq=f end,setResonance=function(self,r) self.resonance=r end} end}
+function runFrame(h,p,r,c,d)
+    held,pressed,released,crank,change=h,p,r,c,change+d
+    for bit,name in ipairs({"left","right","up","down","B","A"}) do
+        local mask=1<<(bit-1)
+        if p&mask~=0 and pd[name.."ButtonDown"] then pd[name.."ButtonDown"]() end
+        if r&mask~=0 and pd[name.."ButtonUp"] then pd[name.."ButtonUp"]() end
+    end
+    if d~=0 and pd.cranked then pd.cranked(d,d) end
+    pd.update()
+end
+import("main")
+assert(type(pd.update)=="function","Game must define playdate.update")

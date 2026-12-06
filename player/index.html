@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Playdate player</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#252723;color:#20221f;font:16px "Trebuchet MS",system-ui,sans-serif;display:grid;place-items:center}
+main{width:min(100%,var(--player-width,800px),150svh);background:#ffcf32;padding:clamp(8px,2vw,20px);border-radius:16px;box-shadow:0 6px 0 #161713}
+header,footer,.controls{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:8px}h1{font-size:clamp(1rem,3vw,1.35rem);margin:0;letter-spacing:-.04em}
+button,select,input{font:inherit}button{border:0;border-radius:8px;background:#282a25;color:#fff4cc;font-weight:bold;cursor:pointer;padding:6px 12px;touch-action:none}button:active{background:#565746}button:focus-visible,canvas:focus-visible{outline:3px solid #32689a}
+.screen-area{margin-inline:calc(-1 * clamp(8px,2vw,20px))}
+canvas{display:block;margin-inline:auto;width:100%;height:auto;background:#fff;image-rendering:pixelated;box-shadow:0 0 0 3px #32342b}
+footer{margin-top:8px;flex-wrap:wrap;font-size:.85rem}.controls{justify-content:flex-start;flex-wrap:wrap}.controls button{min-width:32px}dialog{border:2px solid #282a25;border-radius:12px;max-width:90vw;background:#fff7d6}dialog label{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:12px 0}#error{white-space:pre-wrap;overflow-wrap:anywhere;color:#661626}#error:empty{display:none}
+</style></head><body><main><header><h1>Playdate player</h1><button id="menu">Menu</button></header>
+<div class="screen-area"><canvas width="400" height="240" tabindex="0" aria-label="Game screen"></canvas></div><pre id="error" role="alert"></pre>
+<footer><div class="controls" aria-label="Game controls">
+<button data-key="ArrowLeft" aria-label="Left">←</button><button data-key="ArrowUp" aria-label="Up">↑</button><button data-key="ArrowDown" aria-label="Down">↓</button><button data-key="ArrowRight" aria-label="Right">→</button>
+<button data-key="KeyX">B</button><button data-key="KeyZ">A</button><button data-key="KeyQ" aria-label="Crank counterclockwise">↶</button><button data-key="KeyE" aria-label="Crank clockwise">↷</button></div>
+<span>Arrows move · A or <b data-binding="KeyZ">Z (QWERTZ: Y)</b> · B or <b data-binding="KeyX">X</b> · Crank ↶ <b data-binding="KeyQ">Q</b> / ↷ <b data-binding="KeyE">E</b></span></footer></main>
+<dialog id="settings"><h2>Game menu</h2><label for="scale">Display size <select id="scale"><option value="1">1× (native)</option><option value="2">2×</option><option value="3">3×</option><option value="auto">Largest that fits</option></select></label><label for="volume">Volume <input type="range" id="volume" min="0" max="100" value="100"><output for="volume" id="volume-level">100%</output></label><section></section><button id="resume">Resume</button></dialog>
+<dialog id="keyboard"><form method="dialog"><label>Text <input autocomplete="off"></label><button value="save">Save</button> <button value="cancel">Cancel</button></form></dialog>
+<script type="application/json" id="data">@@GAME@@</script>
+<script>/* Wasmoon 1.16.0
+@@LICENSE@@
+Lua 5.4 copyright Lua.org, PUC-Rio. Used under the MIT license above. */
+@@ENGINE@@
+</script><script type="module">
+const game = JSON.parse(document.querySelector("#data").textContent);
+const bootstrap = @@LUA@@;
+const wasmURL = "data:application/octet-stream;base64,@@WASM@@";
+@@GRAPHICS@@
+@@PLAYER@@
+</script></body></html>
