@@ -19,12 +19,14 @@ Add `--bytecode` to an HTML or ZIP build to compile every game script with the b
 Export directly to a ZIP and choose its starting display size with `--scale`:
 
 ```powershell
-deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 2 --bytecode
+deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 1 --touch-scale 2 --bytecode
 ```
 
-Choose `1` (default), `2`, `3`, or `auto` for the largest whole multiple that fits. The same option works for HTML output. A player's saved menu preference takes priority over the export default. ZIP creation uses the built-in Windows `tar.exe` or the `zip` command on macOS and Linux.
+Choose `1` (default), `2`, `3`, or `auto` for the largest whole multiple that fits. The optional `--touch-scale` sets a separate starting size for devices whose primary input is coarse and cannot hover, such as most phones and tablets. The example starts at 1× on a desktop with a mouse and 2× on a phone. Both options also work for HTML output. A player's saved menu preference takes priority. ZIP creation uses the built-in Windows `tar.exe` or the `zip` command on macOS and Linux.
 
 Edit your game's page, choose **HTML** under **Kind of project**, and upload the generated HTML file or the generated ZIP. Mark the web upload **This file will be played in the browser**. Your device build can be a separate downloadable upload. For an in-page player, start with an **800 × 600** embed and preview the page. A ZIP needs the HTML file named `index.html` at its root. [itch.io HTML5 upload guide](https://itch.io/docs/creators/html5)
+
+After testing the game on a phone, enable **Mobile friendly** under **Embed options** on the itch.io project page. This setting removes itch.io’s mobile compatibility warning. The `--touch-scale` flag controls the display size once the game starts.
 
 ## Controls
 

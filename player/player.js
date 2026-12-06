@@ -6,6 +6,9 @@ document.title = $("h1").textContent = game.metadata.name || "Playdate game";
 const screenArea = screen.parentElement;
 const scaleControl = $("#scale");
 scaleControl.value = game.defaultScale ?? "1";
+if (game.touchScale && matchMedia("(pointer: coarse) and (hover: none)").matches) {
+  scaleControl.value = game.touchScale;
+}
 const storageKey = "playdate:" + (game.metadata.bundleID || document.title) +
   ":";
 const scaleKey = "player-scale:" + storageKey;

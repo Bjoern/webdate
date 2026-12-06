@@ -8,20 +8,27 @@ import { parseArgs } from "node:util";
 const { positionals, values } = parseArgs({
   args: argv.slice(2),
   allowPositionals: true,
-  options: { scale: { type: "string", default: "1" }, bytecode: { type: "boolean" } },
+  options: {
+    scale: { type: "string", default: "1" },
+    "touch-scale": { type: "string" },
+    bytecode: { type: "boolean" },
+  },
 });
 const [input, output] = positionals;
 const format = extname(output ?? "").toLowerCase();
 if (positionals.length !== 2 || ![".html", ".zip"].includes(format)) {
-  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--bytecode]');
+  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--touch-scale 1|2|3|auto] [--bytecode]');
 }
-if (!["1", "2", "3", "auto"].includes(values.scale)) {
-  throw Error("--scale must be 1, 2, 3, or auto.");
+for (const option of ["scale", "touch-scale"]) {
+  if (values[option] !== undefined && !["1", "2", "3", "auto"].includes(values[option])) {
+    throw Error(`--${option} must be 1, 2, 3, or auto.`);
+  }
 }
 const root = resolve(input);
 const template = (name) =>
   readFile(new URL("player/" + name, import.meta.url), "utf8");
 const game = { defaultScale: values.scale, scripts: {}, images: {}, fonts: {}, metadata: {} };
+if (values["touch-scale"]) game.touchScale = values["touch-scale"];
 async function collect(dir) {
   for (const item of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, item.name);
