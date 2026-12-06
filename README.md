@@ -62,9 +62,21 @@ A Playdate Lua project can use the same source folder for two builds:
 
 The browser needs its own build because it needs a Lua runtime and an implementation of the Playdate API. Your game still calls the same functions. For example, `playdate.graphics.drawLine(...)` draws on the console through the Playdate SDK. In the browser, Webdate handles that call by drawing on an HTML canvas.
 
-Webdate requires Lua source as input. Compiled `.pdx` bundles, native C extensions, and Pulp projects are unsupported. The browser runtime uses standard Lua 5.4, including `<const>`. Games that use Playdate-specific syntax or unsupported SDK calls may need source changes.
+Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`. Games that use Playdate-specific syntax may need source changes.
 
-The supported SDK features include the update loop, input, crank, basic drawing, clipping, patterns, offscreen images, individual PNG image-table frames, bitmap font atlases, basic synth sounds, delayed callbacks, game menus, note entry, and JSON-compatible datastore tables. Fonts fall back to a browser font where game code requests a system font. Canvas rasterization, audio envelopes, and keyboard layout differ from hardware. The accelerometer returns a stationary reading. Sprite and collision systems, general CoreLibs class support, sample playback, and arbitrary SDK libraries are outside the current implementation. Unsupported calls surface as Lua errors in the player.
+### Currently supported
+
+- Game update loop, button and crank input, delayed callbacks, and game menus.
+- Basic drawing, clipping, patterns, offscreen images, individual PNG image-table frames, and bitmap font atlases.
+- Basic synth sounds, note entry, and JSON-compatible datastore tables.
+
+### Not yet supported
+
+- Compiled `.pdx` bundles, native C extensions, and Pulp projects.
+- Sprite and collision systems, general CoreLibs class support, and arbitrary SDK libraries.
+- Audio sample playback and motion input. The accelerometer always returns a stationary reading.
+
+System fonts fall back to a browser font. Canvas rasterization, audio envelopes, and keyboard layout can differ from hardware. Unsupported SDK calls surface as Lua errors in the player.
 
 Use `player/sdk.lua` for Lua-side SDK behavior, `player/graphics.js` for Canvas rendering, and `player/player.js` for the update loop, input, sound, storage, and browser UI.
 
