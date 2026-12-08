@@ -163,7 +163,12 @@ function unlock() {
     masterGain.gain.value = volumeControl.valueAsNumber / 100;
     masterGain.connect(audio.destination);
   }
-  if (audio?.state === "suspended") audio.resume().catch(() => {});
+  syncAudio();
+  for (const note of pendingNotes.values()) playNote(note);
+  pendingNotes.clear();
+}
+function syncAudio() {
+  if (audio) (paused() ? audio.suspend() : audio.resume()).catch(console.warn);
 }
 function paused() {
   return settings.open || keyboard.open || document.hidden;
@@ -171,11 +176,13 @@ function paused() {
 function openMenu() {
   reset();
   settings.showModal();
+  syncAudio();
 }
 $("#menu").onclick = openMenu;
 $("#resume").onclick = () => settings.close();
-settings.onclose = () => screen.focus();
+settings.onclose = () => { syncAudio(); screen.focus(); };
 keyboard.onclose = () => {
+  syncAudio();
   editCallback?.(
     keyboard.querySelector("input").value,
     keyboard.returnValue === "save",
@@ -231,8 +238,9 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => input(e.code, e.code, false));
 window.addEventListener("blur", reset);
-window.addEventListener("pointerdown", unlock, { once: true });
-document.addEventListener("visibilitychange", reset);
+window.addEventListener("pointerdown", unlock);
+window.addEventListener("keydown", unlock, { capture: true });
+document.addEventListener("visibilitychange", () => { reset(); syncAudio(); });
 screen.addEventListener("wheel", (e) => {
   if (!paused()) {
     e.preventDefault();
@@ -273,20 +281,27 @@ function noiseSource(pitch, scale, glide, duration) {
 }
 
 const voices = new Map();
-function playNote(
-  id,
-  wave,
-  freq,
-  volume,
-  length,
-  when,
-  adsr,
-  scale,
-  glide,
-  cutoff,
-  resonance,
-) {
-  if (!audio || audio.state === "closed" || !(freq > 0)) return false;
+const pendingNotes = new Map();
+const loadingNotes = new Map();
+function playNote(note, buffer) {
+  const { id, wave, freq, volume, length, when, adsr, scale, glide, cutoff,
+    resonance, stereoLeft, stereoRight, sampleKey } = note;
+  if (!(freq > 0)) return false;
+  if (!audio) {
+    pendingNotes.set(id, note);
+    return true;
+  }
+  loadingNotes.delete(id);
+  if (sampleKey && !buffer) {
+    loadingNotes.set(id, note);
+    samples.decode(sampleKey).then(decoded => {
+      if (loadingNotes.get(id) === note) playNote(note, decoded.buffer);
+    }).catch(error => {
+      if (loadingNotes.get(id) === note) loadingNotes.delete(id);
+      console.warn("Could not decode " + sampleKey, error);
+    });
+    return true;
+  }
   const start = Math.max(audio.currentTime, when ?? 0);
   const duration = length == null ? Infinity : Math.max(0, length);
   // Very short attack and release ramps soften the edges of zero-time gates,
@@ -300,10 +315,13 @@ function playNote(
   level.setValueAtTime(0, start);
   level.linearRampToValueAtTime(peak, start + attack);
   level.linearRampToValueAtTime(peak * sustain, start + attack + decay);
-  const src = wave === "noise"
+  const src = buffer ? audio.createBufferSource() : wave === "noise"
     ? noiseSource(freq, scale || 0, glide || 0, duration + release)
     : audio.createOscillator();
-  if (wave !== "noise") {
+  if (buffer) {
+    src.buffer = buffer;
+    src.playbackRate.value = freq / (440 * 2 ** ((60 - 69) / 12));
+  } else if (wave !== "noise") {
     src.type = wave;
     src.frequency.setValueAtTime(
       glide ? freq * 2 ** (scale || 0) : freq,
@@ -321,9 +339,16 @@ function playNote(
     filter.Q.value = -3 + 15 * Math.max(0, Math.min(1, resonance ?? 0));
     src.connect(filter).connect(gain);
   } else src.connect(gain);
-  gain.connect(masterGain);
+  let stereo;
+  if (stereoLeft != null) {
+    stereo = stereoOutput(audio, masterGain);
+    stereo.levels[0].value = stereoLeft;
+    stereo.levels[1].value = stereoRight ?? stereoLeft;
+  }
+  gain.connect(stereo?.input ?? masterGain);
   let stopTime = Infinity;
   const voice = {
+    stereo,
     stop(time) {
       if (time < stopTime) {
         src.stop(time);
@@ -331,6 +356,7 @@ function playNote(
       }
     },
     release(time) {
+      if (time <= start) { voice.stop(time); return; }
       if (time + release >= stopTime) return;
       // Preserve the attack/decay slope up to the exact note-off sample.
       const elapsed = Math.max(0, time - start);
@@ -345,17 +371,22 @@ function playNote(
       voice.stop(time + release);
     },
   };
-  voices.get(id)?.stop(start);
-  voices.set(id, voice);
+  const live = voices.get(id) ?? new Set();
+  for (const previous of live) previous.stop(start);
+  live.add(voice);
+  voices.set(id, live);
   src.onended = () => {
     gain.disconnect();
-    if (voices.get(id) === voice) voices.delete(id);
+    stereo?.disconnect();
+    live.delete(voice);
+    if (!live.size) voices.delete(id);
   };
   src.start(start);
   if (Number.isFinite(duration)) voice.release(start + duration);
   return true;
 }
 const menuItems = [];
+const samples = samplePlayback(game.audio, () => audio, () => masterGain);
 const web = {
   source: (key) =>
     Object.hasOwn(game.scripts, key)
@@ -403,6 +434,7 @@ const web = {
     keyboard.returnValue = "cancel";
     keyboard.querySelector("input").value = s;
     keyboard.showModal();
+    syncAudio();
   },
   menu: (name, options, value, callback) => {
     const label = document.createElement("label");
@@ -436,9 +468,39 @@ const web = {
     else el.value = v;
   },
   soundTime: () => audio?.currentTime ?? 0,
+  voiceVolume: (id, left, right) => {
+    for (const voice of voices.get(id) ?? []) {
+      if (voice.stereo) {
+        voice.stereo.levels[0].value = left;
+        voice.stereo.levels[1].value = right;
+      }
+    }
+    const queued = pendingNotes.get(id) ?? loadingNotes.get(id);
+    if (queued) {
+      queued.stereoLeft = left;
+      queued.stereoRight = right;
+    }
+  },
+  audioAsset: path => {
+    const key = assetPath(game.audio, path, [".wav", ".aif", ".aiff"]);
+    if (key) return { key, rate: game.audio[key].rate, length: game.audio[key].length };
+  },
+  samplePlayer: samples.player,
+  midi: path => {
+    const key = assetPath(game.midi, path, [".mid", ".midi"]);
+    if (key) return parseMidi(Uint8Array.from(atob(game.midi[key]), c => c.charCodeAt(0)));
+  },
   note: playNote,
-  releaseNote: (id) => voices.get(id)?.release(audio.currentTime),
-  stopNote: (id) => voices.get(id)?.stop(audio.currentTime),
+  releaseNote: (id, when) => {
+    pendingNotes.delete(id);
+    loadingNotes.delete(id);
+    for (const voice of voices.get(id) ?? []) voice.release(Math.max(audio.currentTime, when ?? 0));
+  },
+  stopNote: (id) => {
+    pendingNotes.delete(id);
+    loadingNotes.delete(id);
+    for (const voice of voices.get(id) ?? []) voice.stop(audio.currentTime);
+  },
 };
 try {
   await loadGraphics();
@@ -458,10 +520,15 @@ try {
   lua.global.set("metadata", game.metadata);
   await lua.doString(bootstrap.trimStart());
   frame = lua.global.get("runFrame");
+  const soundTick = lua.global.get("updateSequences");
   let previous = 0, next = 0;
   function tick(t) {
     if (failed) return;
     try {
+      if (!paused() && audio?.state === "running") {
+        samples.tick();
+        soundTick(audio.currentTime);
+      }
       if (!paused() && t >= next) {
         const dt = Math.min(.1, (t - previous) / 1000);
         const codes = new Set(active.values());

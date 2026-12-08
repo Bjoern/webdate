@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promi
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { argv, platform } from "node:process";
 import { parseArgs } from "node:util";
+import { createAudioBundler } from "./audio-export.mjs";
 
 const { positionals, values } = parseArgs({
   args: argv.slice(2),
@@ -13,12 +14,13 @@ const { positionals, values } = parseArgs({
     "touch-scale": { type: "string" },
     bytecode: { type: "boolean" },
     source: { type: "boolean" },
+    "no-compress-audio": { type: "boolean" },
   },
 });
 const [input, output] = positionals;
 const format = extname(output ?? "").toLowerCase();
 if (positionals.length !== 2 || ![".html", ".zip"].includes(format)) {
-  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--touch-scale 1|2|3|auto] [--source | --bytecode]');
+  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--touch-scale 1|2|3|auto] [--source | --bytecode] [--no-compress-audio]');
 }
 if (values.source && values.bytecode) {
   throw Error("Choose either --source or --bytecode.");
@@ -31,7 +33,8 @@ for (const option of ["scale", "touch-scale"]) {
 const root = resolve(input);
 const template = (name) =>
   readFile(new URL("player/" + name, import.meta.url), "utf8");
-const game = { defaultScale: values.scale, scripts: {}, images: {}, fonts: {}, metadata: {} };
+const game = { defaultScale: values.scale, scripts: {}, images: {}, fonts: {}, audio: {}, midi: {}, metadata: {} };
+const bundleAudio = createAudioBundler(values["no-compress-audio"]);
 if (values["touch-scale"]) game.touchScale = values["touch-scale"];
 async function collect(dir) {
   for (const item of await readdir(dir, { withFileTypes: true })) {
@@ -43,6 +46,15 @@ async function collect(dir) {
     }
     if (!item.isFile()) continue;
     const key = relative(root, path).split(sep).join("/");
+    const ext = extname(key).toLowerCase();
+    const assetKey = key.slice(0, key.length - ext.length) + ext;
+    if ([".wav", ".aif", ".aiff"].includes(ext)) {
+      const asset = await bundleAudio(path, ext);
+      if (asset) game.audio[assetKey] = asset;
+    }
+    if ([".mid", ".midi"].includes(ext)) {
+      game.midi[assetKey] = (await readFile(path)).toString("base64");
+    }
     if (key.endsWith(".lua")) {
       game.scripts[key.slice(0, -4)] = await readFile(path, "utf8");
     }
@@ -94,11 +106,11 @@ if (!values.source) {
 }
 const parts = {
   GAME: JSON.stringify(game).replaceAll("<", "\\u003c"),
-  LUA: JSON.stringify((await template("sprites.lua")) + "\n" + (await template("sdk.lua"))).replaceAll("<", "\\u003c"),
+  LUA: JSON.stringify((await Promise.all(["sprites.lua", "sound.lua", "sdk.lua"].map(template))).join("\n")).replaceAll("<", "\\u003c"),
   WASM: wasm.toString("base64"),
   ENGINE: await template("vendor/index.cjs"),
   GRAPHICS: await template("graphics.js"),
-  PLAYER: await template("player.js"),
+  PLAYER: (await Promise.all(["midi.js", "samples.js", "player.js"].map(template))).join("\n"),
   LICENSE: await template("vendor/LICENSE"),
 };
 const html = (await template("index.html")).replace(

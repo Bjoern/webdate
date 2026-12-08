@@ -143,12 +143,30 @@ snd.synth={new=function(wave)
     nextSynth=nextSynth+1
     local s={id=nextSynth,wave=wave or "square",volume=1,adsr={0,.03,.8,.05}}
     function s:setADSR(...) self.adsr={...} end
+    function s:setAttack(v) self.adsr[1]=v end
+    function s:setDecay(v) self.adsr[2]=v end
+    function s:setSustain(v) self.adsr[3]=v end
+    function s:setRelease(v) self.adsr[4]=v end
+    function s:copy()
+        local copy=snd.synth.new(self.wave)
+        copy:setADSR(table.unpack(self.adsr))
+        copy.volume,copy.env,copy.filter=self.volume,self.env,self.filter
+        return copy
+    end
     function s:setVolume(v) self.volume=v end
     function s:setFrequencyMod(env) self.env=env end
-    function s:playNote(freq,volume,length,when)
-        return web.note(self.id,self.wave,freq,(volume or 1)*self.volume,length,when,self.adsr,self.env and self.env.scale,self.env and self.env.decay,self.filter and self.filter.freq,self.filter and self.filter.resonance)
+    function s:playNote(freq,volume,length,when,left,right)
+        local sample=type(self.wave)=="table" and self.wave.key or nil
+        return web.note({id=self.id, wave=sample and "sample" or self.wave, freq=freq,
+            volume=(volume or 1)*self.volume, length=length, when=when, adsr=self.adsr,
+            scale=self.env and self.env.scale, glide=self.env and self.env.decay,
+            cutoff=self.filter and self.filter.freq, resonance=self.filter and self.filter.resonance,
+            stereoLeft=left, stereoRight=right, sampleKey=sample})
     end
-    function s:noteOff() web.releaseNote(self.id) end
+    function s:playMIDINote(note,volume,length,when)
+        return self:playNote(440*2^((note-69)/12),volume,length,when)
+    end
+    function s:noteOff(when) web.releaseNote(self.id,when) end
     function s:stop() web.stopNote(self.id) end
     return s
 end}
@@ -166,5 +184,6 @@ function runFrame(h,p,r,c,d)
     pd.update()
 end
 installSprites(g)
+installSound(snd)
 import("main")
 assert(type(pd.update)=="function","Game must define playdate.update")

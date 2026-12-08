@@ -53,6 +53,18 @@ Click inside the embed to give it keyboard focus. Sound starts after the first i
 
 ## Compatibility
 
+### Audio assets
+
+Place PCM WAV samples and music in the game's `Source` folder. Both HTML and ZIP exports embed the audio. WAVs under 100 KiB stay in their original format for gapless effects. With `ffmpeg` on your PATH, the exporter encodes larger files as 128 kbps AAC in M4A. Without it, large WAVs are bundled unchanged. AIFF (`.aif` or `.aiff`) needs ffmpeg at export time, or you can convert it to WAV beforehand.
+
+Use `--no-compress-audio` to keep WAVs and convert AIFF to PCM WAV. For example:
+
+```powershell
+deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --no-compress-audio
+```
+
+Lua can use the original path with or without its extension. For example, `playdate.sound.fileplayer.new("music/title")` loads `Source/music/title.aiff` even after transcoding. The browser decodes each used file into memory, so long music tracks can need substantially more RAM than their export size.
+
 A Playdate Lua project can use the same source folder for two builds:
 
 | Where you want to play | What to build |
@@ -72,12 +84,14 @@ Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`
 - Rectangular sprite hitboxes, collision groups and masks, and per-sprite collision responses. `checkCollisions` and `moveWithCollisions` check the path to the destination and support slide, bounce, freeze, and overlap.
 - CoreLibs object declarations with `class(...).extends(...)`, superclass initialization, and `:isa()`, including sprite subclasses.
 - Basic synth sounds, note entry, and JSON-compatible datastore tables.
+- Sample and file players with stereo volume, rate, offsets, playback ranges, finite or endless looping, and callbacks.
+- Synth-driven Type 0 and Type 1 MIDI sequences (`.mid` and `.midi`) with quarter-note timing, tempo changes, editable tracks, and polyphonic instruments.
 
 ### Not yet supported
 
 - Compiled `.pdx` bundles, native C extensions, and Pulp projects.
 - Tilemaps, sprite scaling and rotation, line queries, dirty-rectangle optimizations, and arbitrary SDK libraries. Collision results expose point and rectangle fields as Lua tables with numeric coordinates.
-- Audio sample playback and motion input. The accelerometer always returns a stationary reading.
+- Motion input. The accelerometer always returns a stationary reading.
 
 System fonts fall back to a browser font. Canvas rasterization, audio envelopes, and keyboard layout can differ from hardware. Unsupported SDK calls surface as Lua errors in the player.
 
@@ -89,9 +103,10 @@ deno run -A export.mjs "$env:PLAYDATE_SDK_PATH/Examples/SpriteCollisionMasks/Sou
 
 Use `player/sdk.lua` for Lua-side SDK behavior, `player/sprites.lua` for sprites and collisions, `player/graphics.js` for Canvas rendering, and `player/player.js` for the update loop, input, sound, storage, and browser UI.
 
-## Run the sprite tests
+## Run the tests
 
 ```powershell
+deno test -A tests/audio_test.mjs
 deno run -A tests/check-sprites.mjs
 ```
 
