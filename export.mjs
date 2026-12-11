@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
-import { argv, platform } from "node:process";
+import { argv, env, platform } from "node:process";
 import { parseArgs } from "node:util";
 import { createAudioBundler } from "./audio-export.mjs";
 
@@ -122,7 +122,9 @@ if (format === ".zip") {
   try {
     await writeFile(join(staging, "index.html"), html);
     if (platform === "win32") {
-      execFileSync("tar.exe", ["-acf", "game.zip", "index.html"], { cwd: staging });
+      // Windows' own bsdtar writes zips; Git Bash's GNU tar.exe, earlier on its PATH, writes a tar instead
+      const tar = join(env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+      execFileSync(tar, ["-acf", "game.zip", "index.html"], { cwd: staging });
     } else {
       execFileSync("zip", ["-q", "game.zip", "index.html"], { cwd: staging });
     }
