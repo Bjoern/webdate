@@ -388,6 +388,12 @@ function playNote(note, buffer) {
 const menuItems = [];
 const samples = samplePlayback(game.audio, () => audio, () => masterGain);
 const web = {
+  hasAsset: (path) => {
+    const key = path.replace(/\.[^.]+$/, "");
+    if (path.endsWith(".png")) return Object.hasOwn(game.images,key);
+    if (path.endsWith(".fnt")) return Object.hasOwn(game.fonts,key);
+    return Object.hasOwn(game.audio,path) || Object.hasOwn(game.midi,path);
+  },
   source: (key) =>
     Object.hasOwn(game.scripts, key)
       ? game.scripts[key].replace(/^\uFEFF/, "")

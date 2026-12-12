@@ -14,13 +14,14 @@ const { positionals, values } = parseArgs({
     "touch-scale": { type: "string" },
     bytecode: { type: "boolean" },
     source: { type: "boolean" },
+    "sdk-lib": { type: "string", multiple: true },
     "no-compress-audio": { type: "boolean" },
   },
 });
 const [input, output] = positionals;
 const format = extname(output ?? "").toLowerCase();
 if (positionals.length !== 2 || ![".html", ".zip"].includes(format)) {
-  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--touch-scale 1|2|3|auto] [--source | --bytecode] [--no-compress-audio]');
+  throw Error('Usage: deno run -A export.mjs "game/Source" "game.html|game.zip" [--scale 1|2|3|auto] [--touch-scale 1|2|3|auto] [--source | --bytecode] [--sdk-lib CoreLibs/name] [--no-compress-audio]');
 }
 if (values.source && values.bytecode) {
   throw Error("Choose either --source or --bytecode.");
@@ -34,6 +35,7 @@ const root = resolve(input);
 const template = (name) =>
   readFile(new URL("player/" + name, import.meta.url), "utf8");
 const game = { defaultScale: values.scale, scripts: {}, images: {}, fonts: {}, audio: {}, midi: {}, metadata: {} };
+const assets = new Set();
 const bundleAudio = createAudioBundler(values["no-compress-audio"]);
 if (values["touch-scale"]) game.touchScale = values["touch-scale"];
 async function collect(dir) {
@@ -46,37 +48,78 @@ async function collect(dir) {
     }
     if (!item.isFile()) continue;
     const key = relative(root, path).split(sep).join("/");
-    const ext = extname(key).toLowerCase();
-    const assetKey = key.slice(0, key.length - ext.length) + ext;
-    if ([".wav", ".aif", ".aiff"].includes(ext)) {
-      const asset = await bundleAudio(path, ext);
-      if (asset) game.audio[assetKey] = asset;
-    }
-    if ([".mid", ".midi"].includes(ext)) {
-      game.midi[assetKey] = (await readFile(path)).toString("base64");
-    }
-    if (key.endsWith(".lua")) {
-      game.scripts[key.slice(0, -4)] = await readFile(path, "utf8");
-    }
-    if (key.endsWith(".png")) {
-      game.images[key.slice(0, -4)] = (await readFile(path)).toString("base64");
-    }
-    if (key.endsWith(".fnt")) {
-      game.fonts[key.slice(0, -4)] = await readFile(path, "utf8");
-    }
-    if (key === "pdxinfo") {
-      for (const line of (await readFile(path, "utf8")).split(/\r?\n/)) {
-        const i = line.indexOf("=");
-        if (i > 0) {
-          game.metadata[line.slice(0, i).trim()] = line.slice(i + 1).trim();
-        }
+    await collectFile(key, path);
+  }
+}
+async function collectFile(key, path) {
+  const ext = extname(key).toLowerCase();
+  const assetKey = key.slice(0, key.length - ext.length) + ext;
+  if ([".wav", ".aif", ".aiff"].includes(ext)) {
+    const asset = await bundleAudio(path, ext);
+    if (asset) game.audio[assetKey] = asset;
+  } else if ([".mid", ".midi"].includes(ext)) {
+    game.midi[assetKey] = (await readFile(path)).toString("base64");
+  } else if (key.endsWith(".lua")) {
+    game.scripts[key.slice(0, -4)] = await readFile(path, "utf8");
+    return;
+  } else if (key.endsWith(".png")) {
+    game.images[key.slice(0, -4)] = (await readFile(path)).toString("base64");
+  } else if (key.endsWith(".fnt")) {
+    game.fonts[key.slice(0, -4)] = await readFile(path, "utf8");
+  } else if (key === "pdxinfo") {
+    for (const line of (await readFile(path, "utf8")).split(/\r?\n/)) {
+      const i = line.indexOf("=");
+      if (i > 0) {
+        game.metadata[line.slice(0, i).trim()] = line.slice(i + 1).trim();
       }
     }
-  }
+    return;
+  } else return;
+  assets.add(key);
 }
 await collect(root);
 if (!Object.hasOwn(game.scripts, "main")) {
   throw Error("Select the source folder containing main.lua.");
+}
+// Skip comments and strings while discovering literal Lua import calls.
+function sdkImports(source) {
+  const tokens = source.matchAll(/--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[A-Za-z_]\w*|[^\s]/g);
+  const paths = [];
+  let state = "", path;
+  for (const [token] of tokens) {
+    if (token.startsWith("--")) continue;
+    if (state === "import" && token === "(") {
+      state = "argument";
+      continue;
+    }
+    if ((state === "argument" || state === "import") && /^["']CoreLibs\//.test(token)) {
+      path = token.slice(1,-1);
+      if (state === "import") paths.push(path);
+      state = state === "argument" ? "closing" : "";
+      continue;
+    }
+    if (state === "closing" && token === ")") paths.push(path);
+    state = token === "import" ? "import" : "";
+  }
+  return paths;
+}
+const builtinLibraries = new Set(["object","sprites","timer","keyboard","graphics"].map(name => "CoreLibs/"+name));
+const pending = new Set(values["sdk-lib"] ?? []);
+for (const source of Object.values(game.scripts)) {
+  for (const dependency of sdkImports(source)) pending.add(dependency);
+}
+for (const path of pending) {
+  const key = path.replace(/\.lua$/, "");
+  if (assets.has(path) || builtinLibraries.has(key) || Object.hasOwn(game.scripts,key)) continue;
+  if (!/^CoreLibs\/(?:[\w -]+\/)*[\w -]+(?:\.(?:png|fnt|wav|aif|aiff|mid|midi))?$/.test(key)) {
+    throw Error("Unsupported CoreLibs import: " + path);
+  }
+  if (!env.PLAYDATE_SDK_PATH) throw Error("Set PLAYDATE_SDK_PATH to bundle " + path);
+  const file = extname(key) ? key : key+".lua";
+  await collectFile(file,join(env.PLAYDATE_SDK_PATH,file));
+  if (file.endsWith(".lua")) {
+    for (const dependency of sdkImports(game.scripts[key])) pending.add(dependency);
+  }
 }
 const wasm = await readFile(
   new URL("player/vendor/glue.wasm", import.meta.url),
@@ -106,7 +149,7 @@ if (!values.source) {
 }
 const parts = {
   GAME: JSON.stringify(game).replaceAll("<", "\\u003c"),
-  LUA: JSON.stringify((await Promise.all(["sprites.lua", "sound.lua", "sdk.lua"].map(template))).join("\n")).replaceAll("<", "\\u003c"),
+  LUA: JSON.stringify((await Promise.all(["geometry.lua", "tilemap.lua", "sprites.lua", "sound.lua", "sdk.lua"].map(template))).join("\n")).replaceAll("<", "\\u003c"),
   WASM: wasm.toString("base64"),
   ENGINE: await template("vendor/index.cjs"),
   GRAPHICS: await template("graphics.js"),

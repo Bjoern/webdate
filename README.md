@@ -79,10 +79,13 @@ Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`
 ### Currently supported
 
 - Game update loop, button and crank input, delayed callbacks, and game menus.
-- Basic drawing, clipping, patterns, offscreen images, individual PNG image-table frames, and bitmap font atlases.
-- Image and custom-drawn sprites, center anchors, z-order, update callbacks, and background drawing callbacks. Webdate redraws the sprite scene each frame.
+- Basic drawing, clipping, patterns, offscreen images, bitmap font atlases, and PNG image tables supplied as individual frames or a packed `name-table-width-height.png` sheet.
+- Tilemaps support drawing and editing tiles, drawing a source rectangle, attaching a map to a sprite, and generating collision rectangles or wall sprites.
+- Image sprites support independent horizontal and vertical scale, clockwise rotation, center anchors, and z-order. Custom draw and background callbacks receive the damaged area. Call `sprite:markDirty()` when custom drawing or the contents of an attached image change, or use `gfx.sprite.setAlwaysRedraw(true)` for a continuously redrawn scene.
 - Rectangular sprite hitboxes, collision groups and masks, and per-sprite collision responses. `checkCollisions` and `moveWithCollisions` check the path to the destination and support slide, bounce, freeze, and overlap.
+- Query hitboxes by point, rectangle, or line segment. Detailed line queries return entry and exit points and their fractional distances along the segment. Collision points, vectors, and rectangles support coordinate access and geometry methods such as `:unpack()` and `:copy()`.
 - CoreLibs object declarations with `class(...).extends(...)`, superclass initialization, and `:isa()`, including sprite subclasses.
+- With `PLAYDATE_SDK_PATH` set at export time, literal imports such as `import "CoreLibs/math"` bundle the installed Lua module and its literal CoreLibs dependencies. For a computed import path, pass `--sdk-lib CoreLibs/name` for each additional module. The exported game runs offline. Modules must use Lua 5.4 syntax and APIs implemented by the browser player.
 - Basic synth sounds, note entry, and JSON-compatible datastore tables.
 - Sample and file players with stereo volume, rate, offsets, playback ranges, finite or endless looping, and callbacks.
 - Synth-driven Type 0 and Type 1 MIDI sequences (`.mid` and `.midi`) with quarter-note timing, tempo changes, editable tracks, and polyphonic instruments.
@@ -90,7 +93,7 @@ Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`
 ### Not yet supported
 
 - Compiled `.pdx` bundles, native C extensions, and Pulp projects.
-- Tilemaps, sprite scaling and rotation, line queries, dirty-rectangle optimizations, and arbitrary SDK libraries. Collision results expose point and rectangle fields as Lua tables with numeric coordinates.
+- Libraries that depend on missing native APIs, SDK-specific Lua syntax, or unsupported asset formats need porting.
 - Motion input. The accelerometer always returns a stationary reading.
 
 System fonts fall back to a browser font. Canvas rasterization, audio envelopes, and keyboard layout can differ from hardware. Unsupported SDK calls surface as Lua errors in the player.
@@ -110,6 +113,6 @@ deno test -A tests/audio_test.mjs
 deno run -A tests/check-sprites.mjs
 ```
 
-The runner exports the [sprite fixture](tests/sprites/main.lua) as both bytecode and source, runs its collision assertions in headless Chrome, and checks canvas pixels for draw order and background rendering. Set `CHROME_BIN` if Chrome is installed in a custom location. With `PLAYDATE_SDK_PATH` set, the runner also exports the SDK’s unmodified `SpriteCollisionMasks` example and checks that it animates.
+The runner exports the [sprite fixture](tests/sprites/main.lua) as both bytecode and source. It checks collisions, geometry, line queries, redraw callbacks, and canvas pixels in headless Chrome. Set `CHROME_BIN` if Chrome is installed in a custom location. With `PLAYDATE_SDK_PATH` set, it also checks the SDK’s packed tile sheet, CoreLibs imports, and animation in the unmodified `SpriteCollisionMasks` example.
 
 The bundled runtime is [Wasmoon 1.16.0](https://github.com/ceifa/wasmoon) with its MIT license in `player/vendor/LICENSE`. Its WebAssembly module includes [Lua](https://www.lua.org/license.html). Webdate is distributed under the [MIT license](LICENSE).

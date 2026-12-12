@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,7 +43,8 @@ async function check(source, flags, demo, temp) {
       if (canvas.dataset.ready) {
         if (!demo) {
           return {
-            pixels: [[22, 22], [30, 30], [10, 10], [5, 5]].map(([x, y]) =>
+            pixels: [[22, 22], [30, 30], [10, 10], [5, 5], [61,11], [65,11],
+              [86,17], [88,17], [101,12], [111,12]].map(([x, y]) =>
               ctx.getImageData(x, y, 1, 1).data[0]
             ),
           };
@@ -105,8 +106,8 @@ async function check(source, flags, demo, temp) {
     const result = await promise;
     assert.ok(!result.error, result.error);
     if (demo) assert.equal(result.animated, true);
-    else assert.deepEqual(result.pixels, [0, 255, 255, 0]);
-    console.log("PASS", source, flags.length ? "source" : "bytecode");
+    else assert.deepEqual(result.pixels, [0, 255, 255, 0, 255, 0, 0, 255, 255, 0]);
+    console.log("PASS", source, flags.includes("--source") ? "source" : "bytecode");
   } finally {
     clearTimeout(timeout);
     server.close();
@@ -133,6 +134,29 @@ try {
       "SDK example missing at " + example,
     );
     await check(example, [], true, temp);
+    const sdkFixture = join(temp,"sdk-fixture");
+    await mkdir(sdkFixture);
+    await copyFile(join(env.PLAYDATE_SDK_PATH,"Examples","Single File Examples","assets",
+      "link","tiles-table-16-16.png"),join(sdkFixture,"tiles-table-16-16.png"));
+    const fixture = await readFile(join(root,"tests/sprites/main.lua"),"utf8");
+    await writeFile(join(sdkFixture,"main.lua"), `
+      import "CoreLibs/math"
+      import("CoreLibs/logic.lua")
+      import 'CoreLibs/assets/crank/crank-notice-bubble-1x.png'
+      assert(playdate.graphics.image.new("CoreLibs/assets/crank/crank-notice-bubble-1x"))
+      local prefix = "CoreLibs/"
+      import(prefix .. "easing")
+      assert(playdate.math.lerp(1,5,0.5) == 3)
+      assert(playdate.math.logic.xor(true,false))
+      assert(playdate.easingFunctions.linear(1,0,10,2) == 5)
+      local sheet = playdate.graphics.imagetable.new("tiles")
+      local columns,rows = sheet:getSize()
+      assert(columns > 1 and rows > 1 and #sheet == columns*rows)
+      assert(sheet[#sheet]:getSize() == 16 and sheet:getImage(columns,rows) == sheet[#sheet])
+    ` + fixture);
+    for (const flags of [[], ["--source"]]) {
+      await check(sdkFixture,[...flags,"--sdk-lib","CoreLibs/easing"],false,temp);
+    }
   }
 } finally {
   await rm(temp, {

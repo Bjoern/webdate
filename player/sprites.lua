@@ -41,12 +41,26 @@ local function installSprites(gfx)
     gfx.sprite = Sprite
     local sprites, serial = {}, 0
     local background = gfx.kColorWhite
+    local screen = rect.new(0,0,playdate.display.getWidth(),playdate.display.getHeight())
+    local dirty, alwaysRedraw = screen,false
+    local lastClip
+    local function invalidate(r)
+        if not r then return end
+        r = screen:intersection(r)
+        if not r:isEmpty() then dirty = dirty and dirty:union(r) or r end
+    end
+    function Sprite.addDirtyRect(x,y,w,h)
+        if type(x) == "table" then x,y,w,h = x:unpack() end
+        local left,top = math.floor(x),math.floor(y)
+        invalidate(rect.new(left,top,math.ceil(x+w)-left,math.ceil(y+h)-top))
+    end
+    function Sprite.setAlwaysRedraw(flag) alwaysRedraw = flag end
 
     function Sprite.baseObject()
         return {
             x=0, y=0, width=0, height=0, centerX=.5, centerY=.5, zIndex=0,
             visible=true, updatesEnabled=true, collisionsEnabled=true,
-            groupMask=0, collidesWithGroupsMask=0, tag=0
+            groupMask=0, collidesWithGroupsMask=0, tag=0, scaleX=1, scaleY=1, rotation=0
         }
     end
     function Sprite.new(image, colonImage)
@@ -56,10 +70,39 @@ local function installSprites(gfx)
     function Sprite:init(image)
         if image then self:setImage(image) end
     end
-    function Sprite:setImage(image, flip)
-        self.image, self.flip = image, flip or 0
-        if image then self.width, self.height = image:getSize() end
+    local function updateImageBounds(s)
+        if not s.image then return end
+        local w,h = s.image:getSize()
+        w,h = math.abs(w*s.scaleX),math.abs(h*s.scaleY)
+        local angle = math.rad(s.rotation)
+        local c,t = math.abs(math.cos(angle)),math.abs(math.sin(angle))
+        s.width,s.height = math.ceil(w*c+h*t-1e-10),math.ceil(w*t+h*c-1e-10)
+        s:markDirty()
     end
+    function Sprite:setImage(image, flip)
+        self.image, self.flip, self.tilemap = image, flip or 0,nil
+        updateImageBounds(self)
+        self:markDirty()
+    end
+    function Sprite:setScale(x,y)
+        self.scaleX,self.scaleY = x,y or x
+        updateImageBounds(self)
+    end
+    function Sprite:getScale() return self.scaleX,self.scaleY end
+    function Sprite:setRotation(angle,x,y)
+        self.rotation = angle
+        if x then self.scaleX,self.scaleY = x,y or x end
+        updateImageBounds(self)
+    end
+    function Sprite:getRotation() return self.rotation end
+    function Sprite:setImageFlip(flip) self.flip=flip; self:markDirty() end
+    function Sprite:getImageFlip() return self.flip or 0 end
+    function Sprite:setTilemap(map)
+        self.tilemap,self.image = map,nil
+        if map then self.width,self.height = map:getPixelSize() end
+        self:markDirty()
+    end
+    function Sprite:getTilemap() return self.tilemap end
     function Sprite:getImage() return self.image end
     function Sprite:setSize(w, h)
         if not self.image then self.width, self.height = w, h end
@@ -80,6 +123,7 @@ local function installSprites(gfx)
     function Sprite:getBounds()
         return self.x - self.width*self.centerX, self.y - self.height*self.centerY, self.width, self.height
     end
+    function Sprite:getBoundsRect() return geometry.rect.new(self:getBounds()) end
     local function unpackRect(x, y, w, h)
         if type(x) == "table" then return x.x, x.y, x.width, x.height end
         return x, y, w, h
@@ -98,7 +142,7 @@ local function installSprites(gfx)
     function Sprite:setUpdatesEnabled(flag) self.updatesEnabled = flag end
     function Sprite:setCollisionsEnabled(flag) self.collisionsEnabled = flag end
     function Sprite:setIgnoresDrawOffset(flag) self.ignoresOffset = flag end
-    function Sprite:markDirty() end -- The renderer redraws the entire sprite layer.
+    function Sprite:markDirty() self._dirty = true end
     function Sprite:add()
         if self._order then return end
         serial = serial + 1
@@ -110,16 +154,22 @@ local function installSprites(gfx)
         for i, sprite in ipairs(sprites) do
             if sprite == self then table.remove(sprites, i); break end
         end
-        self._order = nil
+        invalidate(self._drawn)
+        self._order,self._drawn = nil,nil
     end
     Sprite.addSprite, Sprite.removeSprite = Sprite.add, Sprite.remove
     function Sprite.getAllSprites() return {table.unpack(sprites)} end
     function Sprite.spriteCount() return #sprites end
     function Sprite.removeAll()
-        for _, sprite in ipairs(sprites) do sprite._order = nil end
+        for _, sprite in ipairs(sprites) do
+            invalidate(sprite._drawn)
+            sprite._order,sprite._drawn = nil,nil
+        end
         sprites = {}
     end
-    function gfx.setBackgroundColor(color) background = color end
+    function gfx.setBackgroundColor(color)
+        if color ~= background then background,dirty = color,screen end
+    end
     function gfx.getBackgroundColor() return background end
     local backgroundSprite
     function Sprite.setBackgroundDrawingCallback(callback)
@@ -136,28 +186,59 @@ local function installSprites(gfx)
             backgroundSprite:setIgnoresDrawOffset(true)
         end
         backgroundSprite.draw = function(_, ...) callback(...) end
+        backgroundSprite:markDirty()
         backgroundSprite:add()
         return backgroundSprite
     end
-    function Sprite.redrawBackground() end -- Full redraw on the next sprite update.
+    function Sprite.redrawBackground() dirty = screen end
     function Sprite.drawSprites()
         local list = Sprite.getAllSprites()
+        local ox,oy = canvas.offsetX(),canvas.offsetY()
+        local clip = canvas.sceneClip()
+        local onScreen = canvas.onScreen()
+        if canvas.takeExternalDrawing() or alwaysRedraw or lastClip ~= clip or not onScreen then dirty = screen end
+        lastClip = onScreen and clip or nil
+        for _,s in ipairs(list) do
+            local bounds
+            if s.tilemap and s._revision ~= s.tilemap.revision then
+                s.width,s.height = s.tilemap:getPixelSize()
+                s._revision,s._dirty = s.tilemap.revision,true
+            end
+            if s.visible and (s.image or s.draw or s.tilemap) then
+                local x,y,w,h = s:getBounds()
+                bounds = rect.new(math.floor(x+(s.ignoresOffset and 0 or ox)),
+                    math.floor(y+(s.ignoresOffset and 0 or oy)),math.ceil(w),math.ceil(h))
+            end
+            if s._dirty or s._z ~= s.zIndex or (bounds and not (s._drawn and bounds:isEqual(s._drawn)))
+                or (s._drawn and not bounds) then
+                invalidate(s._drawn)
+                invalidate(bounds)
+            end
+            s._drawn,s._z,s._dirty = bounds,s.zIndex,false
+        end
+        if not dirty then return end
+        local damage = dirty
+        dirty = nil
         table.sort(list, function(a,b)
             if a.zIndex == b.zIndex then return a._order < b._order end
             return a.zIndex < b.zIndex
         end)
+        gfx.pushContext()
+        if not canvas.spriteDamage(damage:unpack()) then gfx.popContext(); return end
         if background ~= gfx.kColorClear then gfx.clear(background) end
         for _, s in ipairs(list) do
-            if s._order and s.visible and (s.image or s.draw) then
+            if s._order and s._drawn and s._drawn:intersects(damage) then
                 local x,y,w,h = s:getBounds()
                 gfx.pushContext()
                 if canvas.spriteViewport(x,y,w,h,s.ignoresOffset or false) then
-                    if s.image then s.image:draw(0,0,s.flip)
-                    else s:draw(0,0,w,h) end
+                    if s.image then canvas.drawSpriteImage(s.image.id,w,h,s.rotation,s.scaleX,s.scaleY,s.flip)
+                    elseif s.tilemap then s.tilemap:draw(0,0)
+                    else s:draw(canvas.clipLeft(),canvas.clipTop(),canvas.clipWidth(),canvas.clipHeight()) end
                 end
                 gfx.popContext()
             end
         end
+        gfx.popContext()
     end
     function Sprite.update()
         for _, s in ipairs(Sprite.getAllSprites()) do
@@ -165,7 +246,7 @@ local function installSprites(gfx)
         end
         Sprite.drawSprites()
     end
-    local function rect(x,y,w,h) return {x=x,y=y,width=w,height=h} end
+    local rect = geometry.rect.new
     function Sprite:setCollideRect(x,y,w,h)
         self._hitbox = rect(unpackRect(x,y,w,h))
     end
@@ -185,6 +266,14 @@ local function installSprites(gfx)
         s:setVisible(false)
         s:add()
         return s
+    end
+    function Sprite.addWallSprites(map,emptyIDs,ox,oy)
+        local walls = {}
+        local w,h = map:getTileSize()
+        for _,r in ipairs(map:getCollisionRects(emptyIDs)) do
+            walls[#walls+1] = Sprite.addEmptyCollisionSprite((ox or 0)+r.x*w,(oy or 0)+r.y*h,r.width*w,r.height*h)
+        end
+        return walls
     end
     local function groupsMask(groups)
         if type(groups) == "number" then groups = {groups} end
@@ -212,6 +301,60 @@ local function installSprites(gfx)
         return a.x < b.x+b.width and b.x < a.x+a.width
            and a.y < b.y+b.height and b.y < a.y+a.height
     end
+    local function matchingSprites(test)
+        local hits = {}
+        for _,s in ipairs(sprites) do
+            if s.collisionsEnabled and s._hitbox and test(worldRect(s,s.x,s.y)) then
+                hits[#hits+1] = s
+            end
+        end
+        return hits
+    end
+    function Sprite.querySpritesAtPoint(x,y)
+        x,y = xy(x,y)
+        return matchingSprites(function(r) return r:containsPoint(x,y) end)
+    end
+    function Sprite.querySpritesInRect(x,y,w,h)
+        local area = rect(unpackRect(x,y,w,h))
+        return matchingSprites(function(r) return r:intersects(area) end)
+    end
+    local function lineInterval(start,delta,lo,hi)
+        if delta == 0 then
+            if start >= lo and start <= hi then return 0,1 end
+            return 1,0
+        end
+        local a,b = (lo-start)/delta,(hi-start)/delta
+        return math.min(a,b),math.max(a,b)
+    end
+    local function queryLine(details,x1,y1,x2,y2)
+        if type(x1) == "table" then x1,y1,x2,y2 = x1:unpack() end
+        local dx,dy = x2-x1,y2-y1
+        local hits = {}
+        for _,s in ipairs(sprites) do
+            if s.collisionsEnabled and s._hitbox then
+                local r = worldRect(s,s.x,s.y)
+                local ax,bx = lineInterval(x1,dx,r.x,r.x+r.width)
+                local ay,by = lineInterval(y1,dy,r.y,r.y+r.height)
+                local entry,exit = math.max(0,ax,ay),math.min(1,bx,by)
+                if entry <= exit and not r:isEmpty() then
+                    hits[#hits+1] = {sprite=s,ti1=entry,ti2=exit}
+                end
+            end
+        end
+        table.sort(hits,function(a,b)
+            if a.ti1 == b.ti1 then return a.sprite._order < b.sprite._order end
+            return a.ti1 < b.ti1
+        end)
+        for i,hit in ipairs(hits) do
+            if details then
+                hit.entryPoint = point.new(x1+dx*hit.ti1,y1+dy*hit.ti1)
+                hit.exitPoint = point.new(x1+dx*hit.ti2,y1+dy*hit.ti2)
+            else hits[i] = hit.sprite end
+        end
+        return hits,#hits
+    end
+    function Sprite.querySpritesAlongLine(...) return queryLine(false,...) end
+    function Sprite.querySpriteInfoAlongLine(...) return queryLine(true,...) end
     local function canHit(s,other)
         local mask, groups = s.collidesWithGroupsMask, other.groupMask
         return other ~= s and other.collisionsEnabled and other._hitbox
@@ -275,8 +418,8 @@ local function installSprites(gfx)
                     local b = worldRect(other,other.x,other.y)
                     local t,nx,ny,mx,my,inside = contact(a,b,dx,dy)
                     if t and (not first or t < first.ti) then
-                        first = {sprite=self,other=other,ti=t,normal={x=nx,y=ny},
-                            touch={x=x+mx,y=y+my},move={x=mx,y=my},overlaps=inside,
+                        first = {sprite=self,other=other,ti=t,normal=vector.new(nx,ny),
+                            touch=point.new(x+mx,y+my),move=vector.new(mx,my),overlaps=inside,
                             spriteRect=a,otherRect=b}
                     end
                 end
@@ -295,7 +438,7 @@ local function installSprites(gfx)
                 assert(response == "slide" or response == "bounce","Unknown collision response")
                 if first.normal.x ~= 0 then goalX = response=="bounce" and 2*x-goalX or x end
                 if first.normal.y ~= 0 then goalY = response=="bounce" and 2*y-goalY or y end
-                first[response] = {x=goalX,y=goalY}
+                first[response] = point.new(goalX,goalY)
             end
         end
         return goalX,goalY,hits,#hits

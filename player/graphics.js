@@ -11,8 +11,28 @@ const displayContext = screen.getContext("2d", { alpha: false });
 displayContext.fillStyle = "white";
 displayContext.fillRect(0, 0, screen.width, screen.height);
 
+let frameDamage = [0, 0, screen.width, screen.height];
+let externalDrawing = true;
+function damageFrame() {
+  if (state.target !== framebuffer) return;
+  const region = state.spriteClip;
+  if (!region) externalDrawing = true;
+  const [left,top,w,h] = region ?? [0,0,screen.width,screen.height];
+  const x = Math.floor(left), y = Math.floor(top);
+  const right = Math.ceil(left+w), bottom = Math.ceil(top+h);
+  if (!frameDamage) frameDamage = [x,y,right,bottom];
+  else {
+    frameDamage[0] = Math.min(frameDamage[0],x);
+    frameDamage[1] = Math.min(frameDamage[1],y);
+    frameDamage[2] = Math.max(frameDamage[2],right);
+    frameDamage[3] = Math.max(frameDamage[3],bottom);
+  }
+}
 function presentFrame() {
-  const frame = frameContext.getImageData(0, 0, framebuffer.width, framebuffer.height);
+  if (!frameDamage) return;
+  const [x,y,right,bottom] = frameDamage;
+  frameDamage = null;
+  const frame = frameContext.getImageData(x, y, right-x, bottom-y);
   const pixels = frame.data;
   for (let i = 0; i < pixels.length; i += 4) {
     // Composite onto white before thresholding antialiased edges and masks.
@@ -21,9 +41,10 @@ function presentFrame() {
     pixels[i] = pixels[i + 1] = pixels[i + 2] = ink;
     pixels[i + 3] = 255;
   }
-  displayContext.putImageData(frame, 0, 0);
+  displayContext.putImageData(frame, x, y);
 }
 const images = new Map(), fonts = new Map(), patterns = new Map();
+const sheetColumns = new Map();
 let nextImage = 0;
 async function loadGraphics() {
   await Promise.all(
@@ -34,6 +55,21 @@ async function loadGraphics() {
       images.set(name, img);
     }),
   );
+  for (const [name, image] of [...images]) {
+    const sheet = /^(.*)-table-(\d+)-(\d+)$/.exec(name);
+    if (!sheet || game.fonts[sheet[1]]) continue;
+    const w = Number(sheet[2]), h = Number(sheet[3]);
+    if (!w || !h) continue;
+    sheetColumns.set(sheet[1], Math.floor(image.width/w));
+    let index = 0;
+    for (let y=0; y+h<=image.height; y+=h) {
+      for (let x=0; x+w<=image.width; x+=w) {
+        const tile = surface(w,h);
+        tile.getContext("2d").drawImage(image,x,y,w,h,0,0,w,h);
+        images.set(sheet[1]+"-table-"+(++index),tile);
+      }
+    }
+  }
   for (const [name, data] of Object.entries(game.fonts)) {
     const atlas = [...images.keys()].find((k) =>
       k.startsWith(name + "-table-") && /-\d+-\d+$/.test(k)
@@ -73,10 +109,16 @@ let state = {
 };
 const stack = [];
 function paint(fn) {
+  damageFrame();
   const c = state.target.getContext("2d");
   c.save();
   try {
     c.imageSmoothingEnabled = false;
+    if (state.spriteClip) {
+      c.beginPath();
+      c.rect(...state.spriteClip);
+      c.clip();
+    }
     if (state.clip) {
       c.beginPath();
       c.rect(...state.clip);
@@ -189,6 +231,26 @@ const colors = ["black", "white", "transparent"];
 const graphics = {
   shape,
   pattern,
+  offsetX: () => state.x,
+  offsetY: () => state.y,
+  clipLeft: () => state.clip[0]-state.x,
+  clipTop: () => state.clip[1]-state.y,
+  clipWidth: () => state.clip[2],
+  clipHeight: () => state.clip[3],
+  takeExternalDrawing: () => {
+    const dirty = externalDrawing;
+    externalDrawing = false;
+    return dirty;
+  },
+  sceneClip: () => state.clip?.join(",") ?? "",
+  onScreen: () => state.target === framebuffer,
+  spriteDamage: (x,y,w,h) => {
+    const [cx,cy,cw,ch] = state.clip ?? [x,y,w,h];
+    const left = Math.max(x,cx), top = Math.max(y,cy);
+    state.spriteClip = [left,top,Math.min(x+w,cx+cw)-left,Math.min(y+h,cy+ch)-top];
+    state.clip = state.spriteClip;
+    return state.clip[2] > 0 && state.clip[3] > 0;
+  },
   inkColor: () => colors.indexOf(state.ink),
   spriteViewport: (x, y, w, h, ignoresOffset) => {
     state.x = Math.floor(x + (ignoresOffset ? 0 : state.x));
@@ -198,6 +260,7 @@ const graphics = {
     const right = Math.min(state.target.width, cx + cw, state.x + w);
     const bottom = Math.min(state.target.height, cy + ch, state.y + h);
     state.clip = [left, top, right - left, bottom - top];
+    if (state.spriteClip) state.spriteClip = state.clip;
     return right > left && bottom > top;
   },
   hasFont: (n) => fonts.has(n),
@@ -233,9 +296,11 @@ const graphics = {
   },
   clear: (color = 1) => {
     const c = state.target.getContext("2d");
-    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    damageFrame();
+    const bounds = state.spriteClip ?? [0,0,c.canvas.width,c.canvas.height];
+    c.clearRect(...bounds);
     c.fillStyle = colors[color];
-    c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+    c.fillRect(...bounds);
   },
   push: (id) => {
     stack.push(state);
@@ -244,6 +309,7 @@ const graphics = {
       state.target = images.get(id);
       state.x = state.y = 0;
       state.clip = null;
+      state.spriteClip = null;
     }
   },
   pop: () => {
@@ -259,8 +325,16 @@ const graphics = {
   },
   free: (id) => images.delete(id),
   hasImage: (id) => images.has(id),
+  sheetColumns: (path) => sheetColumns.get(path),
   width: (id) => images.get(id).width,
   height: (id) => images.get(id).height,
+  drawSpriteImage: (id,w,h,angle,sx,sy,flip) => paint(c => {
+    const image = images.get(id);
+    c.translate(w/2,h/2);
+    c.rotate(angle*Math.PI/180);
+    c.scale(sx*(flip & 1 ? -1 : 1),sy*(flip & 2 ? -1 : 1));
+    c.drawImage(image,-image.width/2,-image.height/2);
+  }),
   drawImage: (id, x, y, flip) => paint((c) => {
     const image = images.get(id);
     const flipX = flip & 1, flipY = flip & 2;

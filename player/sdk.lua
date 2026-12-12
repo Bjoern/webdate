@@ -4,6 +4,7 @@ function import(path)
     path=path:gsub("%.lua$","")
     if loaded[path] then return end
     if core[path:match("^CoreLibs/(.+)$")] then return end
+    if path:match("%.%w+$") and web.hasAsset(path) then return end
     if compiledScripts then
         local chunk=assert(loadfile("/scripts/"..path..".luac","b"))
         loaded[path]=true
@@ -14,16 +15,26 @@ function import(path)
     loaded[path]=true
     return assert(load(source,"@"..path..".lua","t"))()
 end
-local pd={metadata=metadata}
+local pd={metadata=metadata,geometry=geometry}
 playdate=pd
 local g={kColorBlack=0,kColorWhite=1,kColorClear=2,kDrawModeCopy=0,kDrawModeFillWhite=1,kLineCapStyleRound="round",kLineCapStyleButt="butt"}
 pd.graphics=g
+g.tilemap=Tilemap
 for _,k in ipairs({"clear","clearClipRect","setClipRect","setColor","setLineWidth","setLineCapStyle","setDrawOffset","setImageDrawMode"}) do g[k]=canvas[k] end
 for name,kind in pairs({Rect="rect",RoundRect="round",CircleAtPoint="circle",EllipseInRect="ellipse",Polygon="polygon",Triangle="polygon"}) do
-    g["draw"..name]=function(...) canvas.shape("stroke",kind,...) end
-    g["fill"..name]=function(...) canvas.shape("fill",kind,...) end
+    local function shape(mode,first,...)
+        if getmetatable(first)==geometry.rect then
+            canvas.shape(mode,kind,first.x,first.y,first.width,first.height,...)
+        else canvas.shape(mode,kind,first,...) end
+    end
+    g["draw"..name]=function(...) shape("stroke",...) end
+    g["fill"..name]=function(...) shape("fill",...) end
 end
-g.drawLine=function(...) canvas.shape("stroke","line",...) end
+g.drawLine=function(x,...)
+    if getmetatable(x)==line then canvas.shape("stroke","line",x:unpack())
+    else canvas.shape("stroke","line",x,...) end
+end
+g.getDrawOffset=function() return canvas.offsetX(),canvas.offsetY() end
 g.drawPixel=function(x,y) g.fillRect(x,y,1,1) end
 g.setPattern=canvas.pattern
 local bayer={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5}
@@ -71,12 +82,40 @@ function g.image.new(w,h,color)
     elseif not canvas.hasImage(id) then return nil end
     return setmetatable({id=id},Image)
 end
-g.imagetable={new=function(path)
-    if not canvas.hasImage(path.."-table-1") then return nil end
-    local t={}
-    function t:getImage(i) return g.image.new(path.."-table-"..i) end
-    function t:drawImage(i,x,y) local img=self:getImage(i); if img then img:draw(x,y) end end
-    return t
+local ImageTable={}
+ImageTable.__index=function(self,key)
+    if type(key)=="number" then return self.frames[key] end
+    return ImageTable[key]
+end
+function ImageTable:getLength() return self.count end
+ImageTable.__len=ImageTable.getLength
+function ImageTable:getSize() return self.columns,math.ceil(self.count/self.columns) end
+function ImageTable:getImage(i,y)
+    if y then
+        if i<1 or i>self.columns or y<1 then return nil end
+        i=(y-1)*self.columns+i
+    end
+    return self.frames[i]
+end
+function ImageTable:setImage(i,image)
+    if i>=1 and i<=self.count then self.frames[i]=image end
+end
+function ImageTable:drawImage(i,x,y,flip)
+    local image=self.frames[i]
+    if image then image:draw(x,y,flip) end
+end
+g.imagetable={new=function(path,columns)
+    if type(path)=="number" then
+        return setmetatable({count=path,columns=columns or math.max(1,path),frames={}},ImageTable)
+    end
+    local frames={}
+    while true do
+        local image=g.image.new(path.."-table-"..(#frames+1))
+        if not image then break end
+        frames[#frames+1]=image
+    end
+    if #frames==0 then return nil,"Missing image table: "..path end
+    return setmetatable({frames=frames,count=#frames,columns=canvas.sheetColumns(path) or #frames},ImageTable)
 end}
 local fonts={}
 function g.pushContext(img) table.insert(fonts,current);canvas.push(img and img.id) end
