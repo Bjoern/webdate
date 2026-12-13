@@ -57,6 +57,24 @@ Click inside the embed to give it keyboard focus. Sound starts after the first i
 
 ## Compatibility
 
+**39 of 44 official Playdate SDK 3.1.2 examples passed** the [browser smoke test](#run-the-tests). Each passing example completed 40 player frames in headless Chrome with simulated button and crank input. This checks startup and early runtime behavior. Full gameplay, visual fidelity and audio quality still need manual testing.
+
+The ratings apply to the features named in each row. See [Currently supported](#currently-supported) for implementation details and [Run the tests](#run-the-tests) for the five failing examples.
+
+| Feature | Status | What to expect in Webdate |
+| --- | --- | --- |
+| Lua source and imports | ✅ Supported | Lua 5.4, all 11 Playdate compound assignments and once-only imports relative to `Source/`. |
+| Game loop and timers | ✅ Supported | Frame updates, delayed callbacks, interpolation, repeats, reversals and key repeat. |
+| Sprites and tilemaps | ✅ Supported | Image transforms, layers, rectangular collisions, overlap queries and tilemap walls. |
+| CoreLibs and animation | 🟡 Partial | Five libraries are built in. Other modules, including `CoreLibs/animator`, need the installed SDK at export time and may depend on missing APIs. |
+| Buttons, crank and keyboard | 🟡 Partial | Buttons and crank rotation work. The crank always reports undocked. The browser keyboard ignores capitalization settings. |
+| Graphics, text and geometry | 🟡 Partial | Drawing, image transforms, text layout and basic geometry work. Browser fonts, sampled drawing, noise and dithering can differ from hardware. |
+| Audio and MIDI | 🟡 Partial | Sample playback, basic synths and MIDI work. Overdrive, wavetable synthesis and some synth parameters are missing. |
+| Files and saved games | 🟡 Partial | Bundled JSON, text streams and browser-backed saves work. Binary file access and directory operations are missing. |
+| Networking and pathfinding | ❌ Unsupported | The `playdate.network` and `playdate.pathfinder` APIs are unavailable. |
+| Video, microphone and motion | ❌ Unsupported | No SDK video playback or microphone capture. The accelerometer always returns `(0, 0, 1)`. |
+| Compiled or native games | ❌ Unsupported | Webdate requires Lua source. It cannot load compiled `.pdx` bundles, native C extensions or Pulp projects. |
+
 ### Audio assets
 
 Place PCM WAV samples and music in the game's `Source` folder. Both HTML and ZIP exports embed the audio. WAVs under 100 KiB stay in their original format for gapless effects. With `ffmpeg` on your PATH, the exporter encodes larger files as 128 kbps AAC in M4A. Without it, large WAVs are bundled unchanged. AIFF (`.aif` or `.aiff`) needs ffmpeg at export time, or you can convert it to WAV beforehand.
