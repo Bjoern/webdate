@@ -35,7 +35,7 @@ for (const option of ["scale", "touch-scale"]) {
 const root = resolve(input);
 const template = (name) =>
   readFile(new URL("player/" + name, import.meta.url), "utf8");
-const game = { defaultScale: values.scale, scripts: {}, images: {}, fonts: {}, audio: {}, midi: {}, metadata: {} };
+const game = { defaultScale: values.scale, scripts: {}, files: {}, images: {}, fonts: {}, audio: {}, midi: {}, metadata: {} };
 const assets = new Set();
 const pending = new Set((values["sdk-lib"] ?? []).map(normalizeImport));
 const bundleAudio = createAudioBundler(values["no-compress-audio"]);
@@ -66,6 +66,8 @@ async function collectFile(key, path) {
     game.scripts[key.slice(0, -4)] = source;
     for (const dependency of imports) pending.add(dependency);
     return;
+  } else if (ext === ".json") {
+    game.files[key] = await readFile(path, "utf8");
   } else if (key.endsWith(".png")) {
     game.images[key.slice(0, -4)] = (await readFile(path)).toString("base64");
   } else if (key.endsWith(".fnt")) {

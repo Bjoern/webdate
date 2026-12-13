@@ -18,7 +18,7 @@ Deno.test("Lua strings and comments remain byte-for-byte intact", () => {
     'local b = "escaped \\" -= import \'CoreLibs/foo\'"',
     "local c = [[ *= import 'CoreLibs/foo' ]]",
     "local d = [==[ ]] /= import 'CoreLibs/foo' ]==]",
-    "-- x += import 'CoreLibs/foo'",
+    "-- x %= import 'CoreLibs/foo'",
     "--[[ x *= 1",
     "import 'CoreLibs/foo' ]]",
     "--[=[ ]] x /= 2 ]=]",
@@ -47,6 +47,12 @@ Deno.test("Lua 5.4 evaluates compound expressions once and preserves debug lines
     "local function moveTo(a,b) assert(a==12 and b==7) end",
     "moveTo(x += 2, self.vx -= 3)",
     "assert(x==12 and self.vx==7)",
+    "grid[nextIdx()][1] %= a + b - 3",
+    "assert(calls == 3 and grid[1][1] == 3)",
+    "local bits=21 bits //= 2 + 1 assert(bits==7)",
+    "bits <<= 2 bits >>= 1 assert(bits==14)",
+    "bits &= 6 bits |= 1 assert(bits==7)",
+    "bits ^= 1 + 1 assert(bits==49)",
   ].join("\r\n");
   const { source } = preprocessLua(input);
   assert.deepEqual(source.match(/[\r\n]+/g), input.match(/[\r\n]+/g));
@@ -79,6 +85,8 @@ for (const mode of ["--source", "--bytecode"]) {
           ("/CoreLibs/example.lua")
         import './CoreLibs/example'
         assert(count == 7)
+        count %= 3 + 2
+        assert(count == 2)
         local ok, err = pcall(import, "./CoreLibs/missing.lua")
         assert(not ok and err:find("CoreLibs/missing", 1, true))
         function playdate.update() end
@@ -113,3 +121,97 @@ for (const mode of ["--source", "--bytecode"]) {
     }
   });
 }
+
+Deno.test("Webdate timers, input dispatch, geometry and text streams", async () => {
+  const lua = await luaFactory().createEngine({ enableProxy: false });
+  try {
+    const bootstrap = await Promise.all(
+      ["geometry", "tilemap", "sprites", "sound", "sdk"].map((name) =>
+        readFile(new URL("../player/" + name + ".lua", import.meta.url), "utf8")
+      ),
+    );
+    lua.doStringSync(`
+      local clock, files = 0, {}
+      web = {
+        source=function() return "function playdate.update() end" end,
+        now=function() return clock end,
+        writeFile=function(path,s) files[path]=s return true end,
+        readFile=function(path) return files[path] end,
+      }
+      canvas = {}
+      ${bootstrap.join("\n")}
+
+      local original=table.create(2,0)
+      original[1],original[2]={},original
+      local clone=table.deepcopy(original)
+      assert(clone[2]==clone and clone[1]~=original[1])
+      assert(table.indexOfElement(table.shallowcopy(original),original)==2)
+      local synth=playdate.sound.synth.new()
+      synth:setWaveform(playdate.sound.kWaveSawtooth)
+      synth:setVolume(.25)
+      web.note=function(note) assert(note.wave=="sawtooth" and note.volume==.25) end
+      synth:playNote(220)
+      assert(synth:getVolume()==.25)
+      local timer=playdate.timer
+      local tween=timer.new(100,10,30)
+      tween.delay=10
+      tween.reverses=true
+      local ended=0
+      tween.timerEndedCallback=function(t) assert(t==tween) ended=ended+1 end
+      clock=60 timer.updateTimers()
+      assert(tween.value==20 and tween.timeLeft==50)
+      tween:pause()
+      clock=80 timer.updateTimers()
+      assert(tween.value==20)
+      tween:start()
+      clock=130 timer.updateTimers()
+      assert(tween.value==30 and ended==0)
+      clock=230 timer.updateTimers()
+      assert(tween.value==10 and ended==1 and #timer.allTimers()==0)
+      local ticks=0
+      local repeatKey=timer.keyRepeatTimerWithDelay(30,10,function(n) ticks=ticks+n end,2)
+      assert(ticks==2)
+      clock=260 timer.updateTimers()
+      clock=270 timer.updateTimers()
+      repeatKey:remove()
+      clock=300 timer.updateTimers()
+      assert(ticks==6)
+
+      local hits,frames=0,0
+      function playdate.update() frames=frames+1 end
+      function playdate.AButtonDown() hits=hits+1 end
+      playdate.wait(20)
+      playdate.inputHandlers.push({rightButtonDown=function() hits=hits+10 end})
+      runFrame(34,34,0,0,0)
+      assert(playdate.buttonIsPressed("right") and playdate.buttonJustPressed("A"))
+      assert(frames==0 and hits==11)
+      playdate.inputHandlers.push({},true)
+      clock=320 runFrame(32,32,0,0,0)
+      assert(frames==1 and hits==11)
+      playdate.inputHandlers.pop()
+      playdate.inputHandlers.pop()
+
+      local geo=playdate.geometry
+      local path=geo.polygon.new(0,0,3,0,3,4)
+      assert(path:length()==7 and path:pointOnPolygon(5).y==2)
+      local transform=geo.affineTransform.new()
+      transform:rotate(90)
+      transform:translate(6,1)
+      local p=(path*transform):getPointAt(3)
+      assert(math.abs(p.x-2)<1e-6 and math.abs(p.y-4)<1e-6)
+      local arc=geo.arc.new(3,4,10,0,90)
+      assert(math.abs(arc:pointOnArc(arc:length()).x-13)<1e-6)
+
+      local file=playdate.file
+      local out=file.open("x",file.kFileWrite)
+      out:write("a\\rb\\nc\\r\\nd")
+      assert(out:close())
+      local input=file.open("./x")
+      for _,s in ipairs({"a","b","c","d"}) do assert(input:readline()==s) end
+      assert(input:readline()==nil)
+      input:close()
+    `);
+  } finally {
+    lua.global.close();
+  }
+});

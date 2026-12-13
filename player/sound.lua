@@ -36,6 +36,12 @@ function installSound(snd)
     end
     snd.sampleplayer = {new=function(source) return newPlayer(false, source) end}
     snd.fileplayer = {new=function(path) return newPlayer(true, path) end}
+    function Player:copy()
+        local p = newPlayer(self.file, self.sample)
+        p:setRate(self.rate)
+        p:setVolume(self:getVolume())
+        return p
+    end
     function Player:setSample(sample)
         self.sample = sample
         self.audio.load(sample and sample.key)

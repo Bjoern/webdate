@@ -107,4 +107,115 @@ function rect:insetBy(dx,dy)
     result:inset(dx,dy)
     return result
 end
+function rect.fast_intersection(x,y,w,h,a,b,c,d)
+    return rect.new(x,y,w,h):intersection(rect.new(a,b,c,d)):unpack()
+end
+function rect.fast_union(x,y,w,h,a,b,c,d)
+    return rect.new(x,y,w,h):union(rect.new(a,b,c,d)):unpack()
+end
 function rect:centerPoint() return point.new(self.x+self.width/2,self.y+self.height/2) end
+
+local arc,polygon,transform = {},{},{}
+arc.__index,polygon.__index,transform.__index = arc,polygon,transform
+geometry.arc,geometry.polygon,geometry.affineTransform = arc,polygon,transform
+
+function arc.new(x,y,r,a,b,clockwise)
+    if clockwise == nil then clockwise = b >= a end
+    return setmetatable({x=x,y=y,radius=r,startAngle=a,endAngle=b,clockwise=clockwise},arc)
+end
+function arc:isClockwise() return self.clockwise end
+function arc:setIsClockwise(flag) self.clockwise=flag end
+function arc:copy() return arc.new(self.x,self.y,self.radius,self.startAngle,self.endAngle,self.clockwise) end
+function arc:length()
+    local sweep = (self.endAngle-self.startAngle)*(self.clockwise and 1 or -1)
+    return math.rad(sweep < 0 and sweep%360 or sweep)*self.radius
+end
+function arc:pointOnArc(distance,extend)
+    if not extend then distance=math.max(0,math.min(distance,self:length())) end
+    local angle=math.rad(self.startAngle)+(self.clockwise and 1 or -1)*distance/self.radius
+    return point.new(self.x+self.radius*math.sin(angle),self.y-self.radius*math.cos(angle))
+end
+
+-- Store alternating coordinates so a polygon can be drawn without allocating points.
+function polygon.new(...)
+    local coords={...}
+    if #coords==1 and type(coords[1])=="number" then
+        local n=coords[1]
+        for i=1,n*2 do coords[i]=0 end
+    elseif type(coords[1])=="table" then
+        local args=coords
+        coords={}
+        for i,p in ipairs(args) do coords[2*i-1],coords[2*i]=p.x,p.y end
+    end
+    return setmetatable(coords,polygon)
+end
+function polygon:copy() return polygon.new(table.unpack(self)) end
+function polygon:count() return #self//2 end
+function polygon:getPointAt(i) return point.new(self[2*i-1],self[2*i]) end
+function polygon:setPointAt(i,x,y)
+    if type(x)=="table" then x,y=x.x,x.y end
+    self[2*i-1],self[2*i]=x,y
+end
+function polygon:isClosed() return self[1]==self[#self-1] and self[2]==self[#self] end
+function polygon:close() if not self:isClosed() then self:setPointAt(self:count()+1,self[1],self[2]) end end
+function polygon:getBounds()
+    local l,t,r,b=self[1],self[2],self[1],self[2]
+    for i=3,#self,2 do
+        l,t=math.min(l,self[i]),math.min(t,self[i+1])
+        r,b=math.max(r,self[i]),math.max(b,self[i+1])
+    end
+    return l,t,r-l,b-t
+end
+function polygon:getBoundsRect() return rect.new(self:getBounds()) end
+function polygon:length()
+    local total=0
+    for i=3,#self,2 do total=total+math.sqrt((self[i]-self[i-2])^2+(self[i+1]-self[i-1])^2) end
+    return total
+end
+function polygon:pointOnPolygon(distance,extend)
+    for i=3,#self,2 do
+        local segment=line.new(self[i-2],self[i-1],self[i],self[i+1])
+        local len=segment:length()
+        if distance<=len or i==#self-1 then return segment:pointOnLine(distance,extend) end
+        distance=distance-len
+    end
+    return self:getPointAt(1)
+end
+
+-- Compose each operation in screen coordinates, in the order called.
+function transform.new(a,b,c,d,tx,ty)
+    return setmetatable({a or 1,b or 0,c or 0,d or 1,tx or 0,ty or 0},transform)
+end
+function transform:reset() self[1],self[2],self[3],self[4],self[5],self[6]=1,0,0,1,0,0 end
+function transform:copy() return transform.new(table.unpack(self)) end
+function transform:translate(x,y) self[5],self[6]=self[5]+x,self[6]+y end
+function transform:transformXY(x,y)
+    return self[1]*x+self[3]*y+self[5],self[2]*x+self[4]*y+self[6]
+end
+function transform:concat(other)
+    for i=1,5,2 do
+        local x,y=other:transformXY(self[i],self[i+1])
+        if i<5 then x,y=x-other[5],y-other[6] end
+        self[i],self[i+1]=x,y
+    end
+end
+function transform:scale(x,y) self:concat(transform.new(x,0,0,y or x)) end
+function transform:rotate(angle,x,y)
+    if type(x)=="table" then x,y=x.x,x.y end
+    if x then self:translate(-x,-y) end
+    local c,s=math.cos(math.rad(angle)),math.sin(math.rad(angle))
+    self:concat(transform.new(c,s,-s,c))
+    if x then self:translate(x,y) end
+end
+function transform:transformedLineSegment(l)
+    local x,y=self:transformXY(l.x1,l.y1)
+    return line.new(x,y,self:transformXY(l.x2,l.y2))
+end
+function transform:transformedPoint(p) return point.new(self:transformXY(p.x,p.y)) end
+function transform:transformedPolygon(p)
+    local result=p:copy()
+    for i=1,#p,2 do result[i],result[i+1]=self:transformXY(p[i],p[i+1]) end
+    return result
+end
+function polygon:__mul(t) return t:transformedPolygon(self) end
+function point:__mul(t) return t:transformedPoint(self) end

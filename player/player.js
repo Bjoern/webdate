@@ -416,7 +416,22 @@ const web = {
   rate: (v) => {
     rate = v === 0 ? 60 : Math.min(60, Math.max(1, v));
   },
+  refreshRate: () => rate,
   fps: () => Math.round(measured),
+  decode: text => JSON.parse(text),
+  encode: value => JSON.stringify(value),
+  readFile: path => {
+    const bundled = Object.hasOwn(game.files, path) ? game.files[path] : undefined;
+    try {
+      return localStorage.getItem("file:" + storageKey + path) ?? bundled;
+    } catch { return bundled; }
+  },
+  writeFile: (path, text) => {
+    try {
+      localStorage.setItem("file:" + storageKey + path, text);
+      return true;
+    } catch { return false; }
+  },
   read: (key = "data") => {
     try {
       return JSON.parse(localStorage.getItem(storageKey + (key || "data"))) ??

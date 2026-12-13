@@ -59,7 +59,7 @@ local function installSprites(gfx)
     function Sprite.baseObject()
         return {
             x=0, y=0, width=0, height=0, centerX=.5, centerY=.5, zIndex=0,
-            visible=true, updatesEnabled=true, collisionsEnabled=true,
+            visible=true, _updatesEnabled=true, _collisionsEnabled=true,
             groupMask=0, collidesWithGroupsMask=0, tag=0, scaleX=1, scaleY=1, rotation=0
         }
     end
@@ -139,9 +139,17 @@ local function installSprites(gfx)
     function Sprite:getTag() return self.tag end
     function Sprite:setVisible(flag) self.visible = flag end
     function Sprite:isVisible() return self.visible end
-    function Sprite:setUpdatesEnabled(flag) self.updatesEnabled = flag end
-    function Sprite:setCollisionsEnabled(flag) self.collisionsEnabled = flag end
+    function Sprite:setUpdatesEnabled(flag) self._updatesEnabled = flag end
+    function Sprite:setCollisionsEnabled(flag) self._collisionsEnabled = flag end
     function Sprite:setIgnoresDrawOffset(flag) self.ignoresOffset = flag end
+    function Sprite:updatesEnabled() return self._updatesEnabled end
+    function Sprite:collisionsEnabled() return self._collisionsEnabled end
+    function Sprite.getAlwaysRedraw() return alwaysRedraw end
+    function Sprite:getCenterPoint() return point.new(self.centerX,self.centerY) end
+    function Sprite:setAnimator(animator, collide, removeOnCollision)
+        self._animator,self._animateCollisions,self._stopOnCollision = animator,collide,removeOnCollision
+    end
+    function Sprite:removeAnimator() self._animator = nil end
     function Sprite:markDirty() self._dirty = true end
     function Sprite:add()
         if self._order then return end
@@ -159,6 +167,12 @@ local function installSprites(gfx)
     end
     Sprite.addSprite, Sprite.removeSprite = Sprite.add, Sprite.remove
     function Sprite.getAllSprites() return {table.unpack(sprites)} end
+    function Sprite.removeSprites(list)
+        for _,s in ipairs(list) do s:remove() end
+    end
+    function Sprite.performOnAllSprites(fn)
+        for _,s in ipairs(Sprite.getAllSprites()) do fn(s) end
+    end
     function Sprite.spriteCount() return #sprites end
     function Sprite.removeAll()
         for _, sprite in ipairs(sprites) do
@@ -242,7 +256,18 @@ local function installSprites(gfx)
     end
     function Sprite.update()
         for _, s in ipairs(Sprite.getAllSprites()) do
-            if s._order and s.updatesEnabled and s.update ~= Sprite.update then s:update() end
+            if s._order and s._updatesEnabled then
+                local animator = s._animator
+                if animator then
+                    local p = animator:currentValue()
+                    if s._animateCollisions then
+                        local _,_,_,count = s:moveWithCollisions(p.x,p.y)
+                        if count > 0 and s._stopOnCollision then s:removeAnimator() end
+                    else s:moveTo(p.x,p.y) end
+                    if s._animator and animator:ended() then s:removeAnimator() end
+                end
+                if s.update ~= Sprite.update then s:update() end
+            end
         end
         Sprite.drawSprites()
     end
@@ -304,7 +329,7 @@ local function installSprites(gfx)
     local function matchingSprites(test)
         local hits = {}
         for _,s in ipairs(sprites) do
-            if s.collisionsEnabled and s._hitbox and test(worldRect(s,s.x,s.y)) then
+            if s._collisionsEnabled and s._hitbox and test(worldRect(s,s.x,s.y)) then
                 hits[#hits+1] = s
             end
         end
@@ -331,7 +356,7 @@ local function installSprites(gfx)
         local dx,dy = x2-x1,y2-y1
         local hits = {}
         for _,s in ipairs(sprites) do
-            if s.collisionsEnabled and s._hitbox then
+            if s._collisionsEnabled and s._hitbox then
                 local r = worldRect(s,s.x,s.y)
                 local ax,bx = lineInterval(x1,dx,r.x,r.x+r.width)
                 local ay,by = lineInterval(y1,dy,r.y,r.y+r.height)
@@ -357,12 +382,12 @@ local function installSprites(gfx)
     function Sprite.querySpriteInfoAlongLine(...) return queryLine(true,...) end
     local function canHit(s,other)
         local mask, groups = s.collidesWithGroupsMask, other.groupMask
-        return other ~= s and other.collisionsEnabled and other._hitbox
+        return other ~= s and other._collisionsEnabled and other._hitbox
            and ((mask == 0 and groups == 0) or (mask & groups ~= 0))
     end
     function Sprite:overlappingSprites()
         local hits = {}
-        if self.collisionsEnabled and self._hitbox then
+        if self._collisionsEnabled and self._hitbox then
             local r = worldRect(self,self.x,self.y)
             for _, other in ipairs(sprites) do
                 if canHit(self,other) and overlaps(r,worldRect(other,other.x,other.y)) then
@@ -371,6 +396,18 @@ local function installSprites(gfx)
             end
         end
         return hits
+    end
+
+    function Sprite.allOverlappingSprites()
+        local pairs = {}
+        for _,s in ipairs(sprites) do
+            for _,other in ipairs(s:overlappingSprites()) do
+                if s._order < other._order or not canHit(other,s) then
+                    pairs[#pairs+1] = {s,other}
+                end
+            end
+        end
+        return pairs
     end
 
     -- Entry and exit times on one axis for a moving interval against a fixed one.
@@ -409,7 +446,7 @@ local function installSprites(gfx)
         goalX,goalY = xy(goalX,goalY)
         local hits, visited = {}, {}
         local x,y = self.x,self.y
-        while self._hitbox and self.collisionsEnabled do
+        while self._hitbox and self._collisionsEnabled do
             local dx,dy = goalX-x,goalY-y
             local a = worldRect(self,x,y)
             local first

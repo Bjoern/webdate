@@ -1,4 +1,4 @@
-const compound = new Set(["+=", "-=", "*=", "/="]);
+const compound = new Set(["+=", "-=", "*=", "/=", "//=", "%=", "<<=", ">>=", "&=", "|=", "^="]);
 const binary = new Set("or and < > <= >= ~= == | ~ & << >> .. + - * / // % ^".split(" "));
 const unary = new Set(["not", "#", "-", "~"]);
 const keywords = new Set(
@@ -9,7 +9,7 @@ const keywords = new Set(
 // Keep offsets so edits can preserve comments, literals and line breaks verbatim.
 function tokenize(source) {
   const pattern =
-    /\s+|(?:--)?\[(=*)\[|--[^\r\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[a-zA-Z_]\w*|0[xX](?:[\da-fA-F]+(?:\.[\da-fA-F]*)?|\.[\da-fA-F]+)(?:[pP][+-]?\d+)?|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|\.\.\.|\.\.|\/\/|<<|>>|::|[<>~=+*/-]=|[\s\S]/g;
+    /\s+|(?:--)?\[(=*)\[|--[^\r\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[a-zA-Z_]\w*|0[xX](?:[\da-fA-F]+(?:\.[\da-fA-F]*)?|\.[\da-fA-F]+)(?:[pP][+-]?\d+)?|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|\.\.\.|\.\.|\/\/=?|<<=?|>>=?|::|[<>~=+*/%&|^-]=|[\s\S]/g;
   const tokens = [];
   const stack = [];
   for (let match; (match = pattern.exec(source));) {
@@ -140,7 +140,8 @@ export function preprocessLua(source) {
     edits.push([
       op.start,
       tokens[i + 1].start,
-      assign + op.value[0] + " (" + source.slice(op.end, tokens[i + 1].start).replace(/^[ \t]+/, ""),
+      assign + op.value.slice(0, -1) + " (" +
+      source.slice(op.end, tokens[i + 1].start).replace(/^[ \t]+/, ""),
     ]);
     edits.push([rhs.end, rhs.end, close]);
   }
