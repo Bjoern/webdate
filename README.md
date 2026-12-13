@@ -2,6 +2,10 @@
 
 Run a Playdate Lua game in a browser and upload it to itch.io. The exporter bundles your game scripts, PNG images, bitmap fonts, a Lua 5.4 WebAssembly runtime, and a browser implementation of the supported SDK calls into one HTML file. The file opens directly in Chrome and works offline.
 
+## Try Webdate in your browser
+
+See Webdate in action on itch.io with [Lelem’s Lair](https://tichy.itch.io/lelemslair) and [I Ching: Book of Changes](https://tichy.itch.io/i-ching).
+
 ## Export a game
 
 Install Deno 2 and open a terminal in this repository. Pass the game source folder containing `main.lua` as the first argument and the output filename as the second. Create the local build directory once with `mkdir target`. Git ignores everything inside it. Include `pdxinfo` to supply the game title and bundle ID.
