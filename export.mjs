@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promi
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { argv, env, platform } from "node:process";
 import { parseArgs } from "node:util";
+import { normalizeImport, preprocessLua } from "./lua-export.mjs";
 import { createAudioBundler } from "./audio-export.mjs";
 
 const { positionals, values } = parseArgs({
@@ -36,6 +37,7 @@ const template = (name) =>
   readFile(new URL("player/" + name, import.meta.url), "utf8");
 const game = { defaultScale: values.scale, scripts: {}, images: {}, fonts: {}, audio: {}, midi: {}, metadata: {} };
 const assets = new Set();
+const pending = new Set((values["sdk-lib"] ?? []).map(normalizeImport));
 const bundleAudio = createAudioBundler(values["no-compress-audio"]);
 if (values["touch-scale"]) game.touchScale = values["touch-scale"];
 async function collect(dir) {
@@ -60,7 +62,9 @@ async function collectFile(key, path) {
   } else if ([".mid", ".midi"].includes(ext)) {
     game.midi[assetKey] = (await readFile(path)).toString("base64");
   } else if (key.endsWith(".lua")) {
-    game.scripts[key.slice(0, -4)] = await readFile(path, "utf8");
+    const { source, imports } = preprocessLua(await readFile(path, "utf8"));
+    game.scripts[key.slice(0, -4)] = source;
+    for (const dependency of imports) pending.add(dependency);
     return;
   } else if (key.endsWith(".png")) {
     game.images[key.slice(0, -4)] = (await readFile(path)).toString("base64");
@@ -81,44 +85,19 @@ await collect(root);
 if (!Object.hasOwn(game.scripts, "main")) {
   throw Error("Select the source folder containing main.lua.");
 }
-// Skip comments and strings while discovering literal Lua import calls.
-function sdkImports(source) {
-  const tokens = source.matchAll(/--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[A-Za-z_]\w*|[^\s]/g);
-  const paths = [];
-  let state = "", path;
-  for (const [token] of tokens) {
-    if (token.startsWith("--")) continue;
-    if (state === "import" && token === "(") {
-      state = "argument";
-      continue;
-    }
-    if ((state === "argument" || state === "import") && /^["']CoreLibs\//.test(token)) {
-      path = token.slice(1,-1);
-      if (state === "import") paths.push(path);
-      state = state === "argument" ? "closing" : "";
-      continue;
-    }
-    if (state === "closing" && token === ")") paths.push(path);
-    state = token === "import" ? "import" : "";
-  }
-  return paths;
-}
 const builtinLibraries = new Set(["object","sprites","timer","keyboard","graphics"].map(name => "CoreLibs/"+name));
-const pending = new Set(values["sdk-lib"] ?? []);
-for (const source of Object.values(game.scripts)) {
-  for (const dependency of sdkImports(source)) pending.add(dependency);
-}
-for (const path of pending) {
-  const key = path.replace(/\.lua$/, "");
-  if (assets.has(path) || builtinLibraries.has(key) || Object.hasOwn(game.scripts,key)) continue;
+for (const key of pending) {
+  if (assets.has(key) || builtinLibraries.has(key) || Object.hasOwn(game.scripts,key)) continue;
   if (!/^CoreLibs\/(?:[\w -]+\/)*[\w -]+(?:\.(?:png|fnt|wav|aif|aiff|mid|midi))?$/.test(key)) {
-    throw Error("Unsupported CoreLibs import: " + path);
+    throw Error("Unsupported CoreLibs import: " + key);
   }
-  if (!env.PLAYDATE_SDK_PATH) throw Error("Set PLAYDATE_SDK_PATH to bundle " + path);
+  if (!env.PLAYDATE_SDK_PATH) throw Error("Set PLAYDATE_SDK_PATH to bundle " + key);
   const file = extname(key) ? key : key+".lua";
-  await collectFile(file,join(env.PLAYDATE_SDK_PATH,file));
-  if (file.endsWith(".lua")) {
-    for (const dependency of sdkImports(game.scripts[key])) pending.add(dependency);
+  try {
+    await collectFile(file,join(env.PLAYDATE_SDK_PATH,file));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    throw Error("Missing CoreLibs import: " + key, { cause: error });
   }
 }
 const wasm = await readFile(

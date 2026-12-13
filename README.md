@@ -78,10 +78,12 @@ A Playdate Lua project can use the same source folder for two builds:
 
 The browser needs its own build because it needs a Lua runtime and an implementation of the Playdate API. Your game still calls the same functions. For example, `playdate.graphics.drawLine(...)` draws on the console through the Playdate SDK. In the browser, Webdate handles that call by drawing on an HTML canvas.
 
-Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`. Games that use Playdate-specific syntax may need source changes.
+Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`.
 
 ### Currently supported
 
+- Playdate compound assignments (`+=`, `-=`, `*=`, `/=`) on variables, fields and indexed values. The exporter preserves source line numbers and evaluates each index once.
+- Playdate `import` with single or double quotes and optional parentheses. Paths resolve from `Source/`. For example, `import "foo/bar"`, `import './foo/bar.lua'` and `import("/foo/bar")` load the same module once. Webdate provides `CoreLibs/object`, `graphics`, `keyboard`, `sprites` and `timer` directly.
 - Game update loop, button and crank input, delayed callbacks, and game menus.
 - Basic drawing, clipping, patterns, offscreen images, bitmap font atlases, and PNG image tables supplied as individual frames or a packed `name-table-width-height.png` sheet.
 - Tilemaps support drawing and editing tiles, drawing a source rectangle, attaching a map to a sprite, and generating collision rectangles or wall sprites.
@@ -113,7 +115,7 @@ Use `player/sdk.lua` for Lua-side SDK behavior, `player/sprites.lua` for sprites
 ## Run the tests
 
 ```powershell
-deno test -A tests/audio_test.mjs
+deno test -A tests/audio_test.mjs tests/lua_test.mjs
 deno run -A tests/check-sprites.mjs
 ```
 

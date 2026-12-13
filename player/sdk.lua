@@ -1,19 +1,22 @@
 local loaded={}
 local core={object=true,graphics=true,timer=true,keyboard=true,sprites=true}
 function import(path)
+    while path:match("^%.?/") do path=path:gsub("^%.?/","") end
     path=path:gsub("%.lua$","")
     if loaded[path] then return end
     if core[path:match("^CoreLibs/(.+)$")] then return end
     if path:match("%.%w+$") and web.hasAsset(path) then return end
+    local missing="Unsupported or missing import: "..path
+    local chunk,err
     if compiledScripts then
-        local chunk=assert(loadfile("/scripts/"..path..".luac","b"))
-        loaded[path]=true
-        return chunk()
+        chunk,err=loadfile("/scripts/"..path..".luac","b")
+        if not chunk then error(missing.." ("..err..")",2) end
+    else
+        local source=assert(web.source(path),missing)
+        chunk=assert(load(source,"@"..path..".lua","t"))
     end
-    local source=web.source(path)
-    assert(source,"Unsupported or missing import: "..path)
     loaded[path]=true
-    return assert(load(source,"@"..path..".lua","t"))()
+    return chunk()
 end
 local pd={metadata=metadata,geometry=geometry}
 playdate=pd
