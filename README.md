@@ -6,11 +6,30 @@ Run a Playdate Lua game in a browser and upload it to itch.io. The exporter bund
 
 See Webdate in action on itch.io with [Lelem’s Lair](https://tichy.itch.io/lelemslair) and [I Ching: Book of Changes](https://tichy.itch.io/i-ching).
 
+## Set up Webdate
+
+**Tested on Windows. Webdate is untested on macOS and Linux.** The export and test commands use syntax shared by PowerShell, Bash and Zsh unless labeled for a specific shell.
+
+For a basic HTML export, you only need [Deno 2](https://docs.deno.com/runtime/getting_started/installation/). Pick the installation command for your platform.
+
+- **Windows with WinGet** — `winget install DenoLand.Deno`
+- **macOS with Homebrew** — `brew install deno`
+- **Linux** — `curl -fsSL https://deno.land/install.sh | sh`
+
+Open a new terminal in this repository and run `deno --version` to check the installation. Create the local build directory once with `mkdir target`. Git ignores everything inside it.
+
+| Task | Additional tools |
+| --- | --- |
+| Export a ZIP | Windows uses the built-in `tar.exe`. On macOS and Linux, put `zip` on your `PATH`. |
+| Convert AIFF or compress large WAV files | Install `ffmpeg`. See [Audio assets](#audio-assets) for details. |
+| Bundle additional CoreLibs or run official examples | Install the [Playdate SDK](https://play.date/dev/) and [set the SDK path](#set-the-sdk-path). |
+| Run the tests | The ZIP test also needs `unzip` on macOS and Linux. Browser tests require Chrome. |
+
 ## Export a game
 
-Install Deno 2 and open a terminal in this repository. Pass the game source folder containing `main.lua` as the first argument and the output filename as the second. Create the local build directory once with `mkdir target`. Git ignores everything inside it. Include `pdxinfo` to supply the game title and bundle ID.
+Pass the game source folder containing `main.lua` as the first argument and the output filename as the second. Include `pdxinfo` to supply the game title and bundle ID.
 
-```powershell
+```sh
 deno run -A export.mjs "../My Game/Source" "target/my-game.html"
 ```
 
@@ -18,7 +37,7 @@ Open the resulting HTML file to play. Re-run the command after changing the game
 
 Add `--source` to include readable Lua and comments, for example when publishing the source or debugging with line numbers.
 
-```powershell
+```sh
 deno run -A export.mjs "../My Game/Source" "target/my-game.html" --source
 ```
 
@@ -26,7 +45,7 @@ deno run -A export.mjs "../My Game/Source" "target/my-game.html" --source
 
 Export directly to a ZIP and choose its starting display size with `--scale`:
 
-```powershell
+```sh
 deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --scale 1 --touch-scale 2
 ```
 
@@ -81,7 +100,7 @@ Place PCM WAV samples and music in the game's `Source` folder. Both HTML and ZIP
 
 Use `--no-compress-audio` to keep WAVs and convert AIFF to PCM WAV. For example:
 
-```powershell
+```sh
 deno run -A export.mjs "../My Game/Source" "target/my-game.zip" --no-compress-audio
 ```
 
@@ -125,22 +144,40 @@ Webdate takes Lua source as input and runs standard Lua 5.4, including `<const>`
 
 System fonts fall back to a browser font. Text layout, sampled drawing, noise, dithering, audio envelopes and keyboard layout can differ from hardware. Some dither modes use a Bayer approximation. Unsupported SDK calls surface as Lua errors in the player.
 
-To try sprite collisions in a browser, export Panic’s `SpriteCollisionMasks` example directly from an installed Playdate SDK. Its moving sprites bounce off walls and use collision groups to decide which other sprites they can hit.
+## Set the SDK path
+
+Skip this step if your game only uses Webdate’s built-in libraries and you don't need the official examples. Panic provides [SDK downloads for Windows, macOS and Linux](https://play.date/dev/).
+
+Set `PLAYDATE_SDK_PATH` to the SDK folder containing `CoreLibs` and `Examples`. Replace the example path with your installation directory. The setting applies to the current terminal session. The second command exports Panic’s `SpriteCollisionMasks` example so you can check the setup.
+
+**Windows (PowerShell)**
 
 ```powershell
+$env:PLAYDATE_SDK_PATH = "$HOME\Documents\PlaydateSDK"
 deno run -A export.mjs "$env:PLAYDATE_SDK_PATH/Examples/SpriteCollisionMasks/Source" "target/sprite-masks.html"
 ```
+
+**macOS and Linux (Bash or Zsh)**
+
+```sh
+export PLAYDATE_SDK_PATH="/path/to/PlaydateSDK"
+deno run -A export.mjs "$PLAYDATE_SDK_PATH/Examples/SpriteCollisionMasks/Source" "target/sprite-masks.html"
+```
+
+Open `target/sprite-masks.html` in Chrome. You should see sprites moving and bouncing off walls.
 
 Use `player/sdk.lua` for Lua-side SDK behavior, `player/sprites.lua` for sprites and collisions, `player/graphics.js` for Canvas rendering, and `player/player.js` for the update loop, input, sound, storage, and browser UI.
 
 ## Run the tests
 
-```powershell
+```sh
 deno test -A tests
 deno run -A tests/check-sprites.mjs
 ```
 
-With `PLAYDATE_SDK_PATH` pointing to an installed SDK, the standard Deno test command includes the [official example smoke test](tests/sdk_test.mjs). Without that variable Deno marks the SDK test as ignored. Both browser tests require Chrome. Set `CHROME_BIN` to its executable if necessary.
+With [the SDK path set](#set-the-sdk-path), the standard Deno test command includes the [official example smoke test](tests/sdk_test.mjs). Without that variable Deno marks the SDK test as ignored.
+
+The browser tests look for Chrome in the standard installation location on Windows and macOS, and for `google-chrome` on the Linux `PATH`. To override this, set `CHROME_BIN` to the browser executable before running the tests. Use `$env:CHROME_BIN = "C:\path\to\chrome.exe"` in PowerShell or `export CHROME_BIN="/path/to/chrome"` in Bash or Zsh.
 
 The SDK test discovers projects in `Examples/` and stages each runnable single-file demo with its assets in a temporary directory. It leaves the installed SDK unchanged. Each source export runs in headless Chrome for 40 player frames with simulated directional, A, B and crank input. This catches startup and early runtime errors. It cannot verify complete gameplay, graphics fidelity or audio quality.
 
