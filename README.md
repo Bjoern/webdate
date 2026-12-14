@@ -194,3 +194,5 @@ For SDK 3.1.2 the suite covers 44 examples. It runs these five known failures an
 The separate sprite runner exports the [sprite fixture](tests/sprites/main.lua) as both bytecode and source. It checks collisions, geometry, line queries, redraw callbacks, and canvas pixels in headless Chrome. With `PLAYDATE_SDK_PATH` set, it also checks the SDK’s packed tile sheet, CoreLibs imports, and animation in the unmodified `SpriteCollisionMasks` example.
 
 The bundled runtime is [Wasmoon 1.16.0](https://github.com/ceifa/wasmoon) with its MIT license in `player/vendor/LICENSE`. Its WebAssembly module includes [Lua](https://www.lua.org/license.html). Webdate is distributed under the [MIT license](LICENSE).
+
+*Webdate is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Panic Inc. "Playdate" is a trademark of Panic Inc.*
